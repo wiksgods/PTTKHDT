@@ -1,7 +1,28 @@
-﻿node_modules/
+﻿# Dependencies & build outputs
+node_modules/
+vendor/
 dist/
 dist-ssr/
+cgv-web/node_modules/
+cgv-web/vendor/
+cgv-web/public/build/
+cgv-web/public/hot
+
+# Environment, local SQLite & runtime logs
+.env
+.env.*
+!.env.example
+cgv-web/.env
+cgv-web/.env.*
+!cgv-web/.env.example
+cgv-web/database/*.sqlite
+cgv-web/database/*.sqlite-journal
+cgv-web/storage/logs/*.log
+
+# OS, editor & backup noise
 *.local
 *.log
+*.bkp
+~$*
 .DS_Store
-
+Thumbs.db
