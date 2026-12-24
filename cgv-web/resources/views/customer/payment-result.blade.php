@@ -58,6 +58,50 @@
                 @endif
             </div>
         </div>
+    @elseif ($resultState === 'late_refund')
+        <div id="payment-result-late-refund" class="rounded-[20px] bg-[#141620] p-6 sm:p-7 space-y-5 border border-amber-500/30">
+            <div class="space-y-1.5">
+                <span class="inline-flex rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider {{ $order->isFullyRefunded() ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300' }}">
+                    {{ $order->isFullyRefunded() ? '✓ Đã hoàn tiền tự động' : '⚠ Thanh toán trễ · Cần hoàn tiền' }}
+                </span>
+                <h1 class="text-2xl font-extrabold text-white">
+                    {{ $order->isFullyRefunded()
+                        ? 'Đã tự động hoàn tiền cho đơn '.$order->ma_don
+                        : 'Đơn '.$order->ma_don.' đã quá giờ giữ ghế — đang xử lý hoàn tiền' }}
+                </h1>
+                <p class="text-xs text-amber-200 leading-relaxed">
+                    {{ $order->ly_do_cong ?: 'Khoản thanh toán đến sau khi thời gian giữ ghế kết thúc nên chỗ đã được giải phóng. Hệ thống đã ghi nhận giao dịch và chuyển sang quy trình hoàn tiền cho bạn.' }}
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div class="rounded-xl bg-[#11131B] p-3.5">
+                    <span class="text-slate-400 block text-[10px] uppercase">Số tiền ghi nhận</span>
+                    <strong class="text-base text-white tabular-nums">{{ \App\Support\CgvFormat::vnd($order->so_tien_da_hoan ?: $order->so_tien_can_hoan ?: $order->tong_thanh_toan) }}</strong>
+                </div>
+                <div class="rounded-xl bg-[#11131B] p-3.5">
+                    <span class="text-slate-400 block text-[10px] uppercase">Mã theo dõi hoàn tiền</span>
+                    <strong class="text-xs text-[#E6B85C]">{{ $order->ma_yeu_cau ?: $order->ma_tra_cuu_cong ?: $order->ma_don }}</strong>
+                </div>
+                <div class="rounded-xl bg-[#11131B] p-3.5">
+                    <span class="text-slate-400 block text-[10px] uppercase">Trạng thái đơn</span>
+                    <strong class="text-xs {{ $order->isFullyRefunded() ? 'text-emerald-400' : 'text-amber-300' }}">{{ $order->trang_thai }}</strong>
+                </div>
+            </div>
+
+            @if ($order->phan_hoi_ho_tro)
+                <p class="text-xs text-slate-300 rounded-xl bg-[#11131B] p-3.5">{{ $order->phan_hoi_ho_tro }}</p>
+            @endif
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+                <a href="{{ route('tickets.index', ['ticket' => $order->ma_don]) }}" class="h-10 px-5 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white text-xs font-bold inline-flex items-center">
+                    Theo dõi hoàn tiền tại Vé của tôi
+                </a>
+                <a href="{{ route('booking.seats', $order->ma_suat ?? 'SC-101') }}" class="h-10 px-4 rounded-xl bg-[#1B1D27] hover:bg-[#242733] text-xs font-semibold text-slate-200 inline-flex items-center">
+                    Đặt lại suất chiếu mới
+                </a>
+            </div>
+        </div>
     @elseif ($resultState === 'pending')
         <div id="payment-result-pending" class="rounded-[20px] bg-[#141620] p-6 sm:p-7 space-y-5">
             <div class="space-y-1.5">

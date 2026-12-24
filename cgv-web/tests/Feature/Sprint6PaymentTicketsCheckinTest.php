@@ -389,7 +389,7 @@ class Sprint6PaymentTicketsCheckinTest extends TestCase
 
         $this->assertDatabaseHas('don_hang', [
             'ma_don' => $orderId,
-            'trang_thai' => 'Đã hủy',
+            'trang_thai' => 'Hoàn tiền',
             'so_tien_da_hoan' => 270000,
         ]);
         $this->assertDatabaseHas('ve', ['ma_suat' => 'SC-101', 'ma_ghe' => 'P03-D6', 'trang_thai' => 'Trống', 'ma_don' => null, 'ma_qr' => null]);

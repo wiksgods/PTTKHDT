@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -30,6 +31,9 @@ class KhachHang extends Model
         'email_verified_at',
         'pending_email',
         'pending_email_requested_at',
+        'tai_khoan_hoan_bin',
+        'tai_khoan_hoan_so',
+        'tai_khoan_hoan_ten',
     ];
 
     protected $hidden = ['mat_khau_bam'];
@@ -48,5 +52,11 @@ class KhachHang extends Model
     public function donHangs(): HasMany
     {
         return $this->hasMany(DonHang::class, 'ma_kh', 'ma_kh');
+    }
+
+    public function savedVouchers(): BelongsToMany
+    {
+        return $this->belongsToMany(Voucher::class, 'khach_hang_voucher', 'ma_kh', 'ma_voucher')
+            ->withTimestamps();
     }
 }

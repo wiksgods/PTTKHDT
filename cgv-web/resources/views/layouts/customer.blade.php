@@ -173,7 +173,7 @@
             </div>
             <div class="space-y-1.5">
                 <label class="text-xs font-medium text-slate-300 block">Số điện thoại</label>
-                <input name="so_dien_thoai" value="{{ $currentMember?->so_dien_thoai ?? '' }}" class="w-full h-10 px-3 rounded-lg bg-[#1B1D27] text-white text-sm outline-none" />
+                <input name="so_dien_thoai" value="{{ $currentMember?->so_dien_thoai ?? '' }}" data-cgv-phone-input inputmode="numeric" maxlength="11" placeholder="VD: 0909123456" class="w-full h-10 px-3 rounded-lg bg-[#1B1D27] text-white text-sm outline-none" />
             </div>
             <div class="space-y-1.5">
                 <label class="text-xs font-medium text-slate-300 block">Email (thay đổi cần xác thực OTP địa chỉ mới)</label>

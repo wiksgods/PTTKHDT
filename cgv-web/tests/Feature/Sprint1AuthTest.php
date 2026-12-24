@@ -394,4 +394,154 @@ class Sprint1AuthTest extends TestCase
         $this->assertNull(session('auth_type'));
         $this->assertNull(session('auth_customer_id'));
     }
+
+    public function test_staff_email_management_and_dual_identifier_login_with_single_password(): void
+    {
+        $loginHtml = $this->get('/auth/login')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('placeholder="ten@email.com"', $loginHtml);
+        $this->assertStringNotContainsString('Mã nhân viên', $loginHtml);
+        $this->assertStringNotContainsString('Email / SĐT', $loginHtml);
+
+        $this->post('/auth/login', ['identifier' => 'QL01', 'password' => 'cgv2026demo'])
+            ->assertRedirect(route('admin.movies'));
+
+        $peopleHtml = $this->get('/admin/people?staff=NV01')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('name="email"', $peopleHtml);
+        $this->assertStringContainsString('nv01@cgv.vn', $peopleHtml);
+
+        $searchHtml = $this->get('/admin/people?sq=nv02@cgv.vn')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('NV02', $searchHtml);
+
+        // Email không hợp lệ phải bị từ chối rõ ràng
+        $this->post('/admin/people', [
+            'action' => 'save_staff',
+            'ma_nv' => 'NV01',
+            'ho_ten' => 'Trần Hùng',
+            'email' => 'not-an-email',
+            'chuc_vu' => 'Nhân viên bán vé',
+            'ma_rap' => 'RAP01',
+            'ca_lam_viec' => 'Ca tối',
+            'trang_thai' => 'Hoạt động',
+            'perm_pos' => '1',
+        ])->assertRedirect(route('admin.people', ['staff' => 'NV01']))
+            ->assertSessionHas('toast_error');
+        $this->assertDatabaseHas('nhan_vien', ['ma_nv' => 'NV01', 'email' => 'nv01@cgv.vn']);
+
+        // Email trùng với nhân sự khác (NV02) phải bị từ chối không gây lỗi CSDL
+        $this->post('/admin/people', [
+            'action' => 'save_staff',
+            'ma_nv' => 'NV01',
+            'ho_ten' => 'Trần Hùng',
+            'email' => 'NV02@cgv.vn',
+            'chuc_vu' => 'Nhân viên bán vé',
+            'ma_rap' => 'RAP01',
+            'ca_lam_viec' => 'Ca tối',
+            'trang_thai' => 'Hoạt động',
+            'perm_pos' => '1',
+        ])->assertRedirect(route('admin.people', ['staff' => 'NV01']))
+            ->assertSessionHas('toast_error');
+        $this->assertDatabaseHas('nhan_vien', ['ma_nv' => 'NV01', 'email' => 'nv01@cgv.vn']);
+
+        // Cập nhật email mới và mật khẩu dùng chung cho NV01
+        $this->post('/admin/people', [
+            'action' => 'save_staff',
+            'ma_nv' => 'NV01',
+            'ho_ten' => 'Trần Hùng',
+            'email' => '  HUNG.TRAN.STAFF@CGV.VN ',
+            'new_password' => 'StaffPass2026!',
+            'chuc_vu' => 'Nhân viên bán vé',
+            'ma_rap' => 'RAP01',
+            'ca_lam_viec' => 'Ca tối',
+            'trang_thai' => 'Hoạt động',
+            'perm_pos' => '1',
+            'perm_member' => '1',
+        ])->assertRedirect(route('admin.people', ['staff' => 'NV01']))
+            ->assertSessionHas('toast_success');
+
+        $this->assertDatabaseHas('nhan_vien', [
+            'ma_nv' => 'NV01',
+            'email' => 'hung.tran.staff@cgv.vn',
+        ]);
+
+        // Nhấn + Thêm nhân sự chỉ mở form trống, không tự sinh nhân viên ảo; tạo mới chỉ khi admin điền đủ thông tin hợp lệ
+        $beforeStaffCount = \App\Models\NhanVien::count();
+        $this->post('/admin/people', ['action' => 'add_staff'])
+            ->assertRedirect(route('admin.people', ['staff' => 'NEW']))
+            ->assertSessionHas('toast_error');
+        $this->assertSame($beforeStaffCount, \App\Models\NhanVien::count());
+
+        $this->get('/admin/people?staff=NEW')
+            ->assertOk()
+            ->assertSee('Thêm nhân sự mới')
+            ->assertSee('Tạo nhân sự mới');
+
+        $this->post('/admin/people', [
+            'action' => 'create_staff',
+            'ho_ten' => 'Nhân sự Test Admin',
+            'email' => 'nhansu.moi.admin@cgv.vn',
+            'chuc_vu' => 'Nhân viên bán vé',
+            'ma_rap' => 'RAP01',
+            'ca_lam_viec' => 'Ca sáng · 08:00 – 14:00',
+            'trang_thai' => 'Hoạt động',
+            'perm_pos' => '1',
+        ])
+            ->assertRedirect()
+            ->assertSessionHas('toast_success');
+        $addedStaff = \App\Models\NhanVien::where('email', 'nhansu.moi.admin@cgv.vn')->first();
+        $this->assertNotNull($addedStaff);
+        $this->assertNotEmpty($addedStaff->email);
+
+        $this->post('/admin/people', [
+            'action' => 'save_staff',
+            'ma_nv' => $addedStaff->ma_nv,
+            'ho_ten' => 'Nhân viên Ca Đêm',
+            'email' => 'staff.moi@cgv.vn',
+            'new_password' => 'NewStaff999!',
+            'chuc_vu' => 'Nhân viên soát vé',
+            'ma_rap' => 'RAP01',
+            'ca_lam_viec' => 'Ca tối',
+            'trang_thai' => 'Hoạt động',
+            'perm_checkin' => '1',
+        ])->assertRedirect(route('admin.people', ['staff' => $addedStaff->ma_nv]))
+            ->assertSessionHas('toast_success');
+
+        $this->post('/auth/logout')->assertRedirect(route('auth.login'));
+
+        // Lựa chọn 1: đăng nhập NV01 bằng Mã nhân viên + mật khẩu dùng chung
+        $this->post('/auth/login', [
+            'identifier' => 'nv01',
+            'password' => 'StaffPass2026!',
+        ])->assertRedirect(route('ops.overview'))
+            ->assertSessionHas('auth_staff_id', 'NV01');
+        $this->post('/auth/logout')->assertRedirect(route('auth.login'));
+
+        // Lựa chọn 2: đăng nhập NV01 bằng Email + cùng 1 mật khẩu đó
+        $this->post('/auth/login', [
+            'identifier' => 'HUNG.TRAN.STAFF@CGV.VN',
+            'password' => 'StaffPass2026!',
+        ])->assertRedirect(route('ops.overview'))
+            ->assertSessionHas('auth_staff_id', 'NV01');
+        $this->get('/ops/pos')->assertStatus(200);
+        $this->post('/auth/logout')->assertRedirect(route('auth.login'));
+
+        // Mật khẩu cũ không còn hợp lệ ở cả 2 cách nhập
+        $this->post('/auth/login', ['identifier' => 'NV01', 'password' => 'cgv2026demo'])
+            ->assertSessionHasErrors('identifier');
+        $this->post('/auth/login', ['identifier' => 'hung.tran.staff@cgv.vn', 'password' => 'cgv2026demo'])
+            ->assertSessionHasErrors('identifier');
+
+        // Nhân sự mới cũng đăng nhập được bằng cả Mã NV lẫn Email với cùng 1 mật khẩu
+        $this->post('/auth/login', [
+            'identifier' => $addedStaff->ma_nv,
+            'password' => 'NewStaff999!',
+        ])->assertRedirect(route('ops.overview'))
+            ->assertSessionHas('auth_staff_id', $addedStaff->ma_nv);
+        $this->post('/auth/logout');
+
+        $this->post('/auth/login', [
+            'identifier' => 'staff.moi@cgv.vn',
+            'password' => 'NewStaff999!',
+        ])->assertRedirect(route('ops.overview'))
+            ->assertSessionHas('auth_staff_id', $addedStaff->ma_nv);
+    }
 }

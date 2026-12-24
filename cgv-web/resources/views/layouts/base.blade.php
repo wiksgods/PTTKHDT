@@ -14,8 +14,8 @@
 <body class="antialiased @yield('body_class')">
     @yield('shell')
 
-    {{-- Global Toast Container (accessible on small screens & keyboard/screen readers) --}}
-    <div id="cgv-toast-container" role="status" aria-live="polite" class="pointer-events-none fixed inset-x-3 sm:inset-x-auto top-4 sm:right-4 z-[100] flex flex-col gap-2 sm:max-w-sm sm:w-full"></div>
+    {{-- Global Toast Container (bottom-right on desktop, bottom-center on mobile) --}}
+    <div id="cgv-toast-container" role="status" aria-live="polite" class="pointer-events-none fixed inset-x-3 sm:inset-x-auto bottom-4 sm:bottom-5 sm:right-5 z-[100] flex flex-col-reverse gap-2 sm:max-w-sm sm:w-full"></div>
 
     {{-- Global System Modals Dialog (SystemModalsDialog.tsx equivalent) --}}
     <div id="cgv-system-modal-overlay" data-cgv-modal class="hidden fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]">

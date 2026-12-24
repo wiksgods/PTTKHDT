@@ -11,6 +11,22 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class DonHang extends Model
 {
+    public const STATUS_PENDING = 'Chờ thanh toán';
+
+    public const STATUS_PENDING_GATEWAY = 'Chờ cổng thanh toán';
+
+    public const STATUS_PAID = 'Đã thanh toán';
+
+    public const STATUS_PARTIAL_REFUND = 'Hoàn tiền một phần';
+
+    public const STATUS_REFUNDED = 'Hoàn tiền';
+
+    public const STATUS_NEEDS_REFUND = 'Cần hoàn tiền';
+
+    public const STATUS_EXPIRED = 'Hết hạn';
+
+    public const STATUS_CANCELLED = 'Đã hủy';
+
     protected $table = 'don_hang';
 
     protected $primaryKey = 'ma_don';
@@ -32,6 +48,7 @@ class DonHang extends Model
         'tien_giam_gia',
         'tong_thanh_toan',
         'so_tien_da_hoan',
+        'so_tien_can_hoan',
         'phuong_thuc',
         'ma_tra_cuu_cong',
         'trang_thai_cong',
@@ -40,6 +57,8 @@ class DonHang extends Model
         'ma_ve_hien_thi',
         'ma_fb_hien_thi',
         'ghe_tom_tat',
+        'ghe_da_hoan',
+        'so_ve_da_hoan',
         'hang_ghe_label',
         'combo_tom_tat',
         'so_luong_combo',
@@ -55,6 +74,11 @@ class DonHang extends Model
         'ma_yeu_cau',
         'trang_thai_ho_tro',
         'phan_hoi_ho_tro',
+        'ly_do_hoan_tien',
+        'thoi_gian_hoan_cuoi',
+        'tai_khoan_hoan_bin',
+        'tai_khoan_hoan_so',
+        'tai_khoan_hoan_ten',
         'thoi_gian_ho_tro',
         'trang_thai',
     ];
@@ -64,7 +88,29 @@ class DonHang extends Model
         'han_giu_cho' => 'datetime',
         'email_gui_luc' => 'datetime',
         'thoi_gian_ho_tro' => 'datetime',
+        'thoi_gian_hoan_cuoi' => 'datetime',
     ];
+
+    public function isFullyRefunded(): bool
+    {
+        return $this->trang_thai === self::STATUS_REFUNDED
+            || ($this->trang_thai === self::STATUS_CANCELLED && (int) $this->so_tien_da_hoan > 0);
+    }
+
+    public function isPartiallyRefunded(): bool
+    {
+        return $this->trang_thai === self::STATUS_PARTIAL_REFUND;
+    }
+
+    public function needsRefund(): bool
+    {
+        return $this->trang_thai === self::STATUS_NEEDS_REFUND;
+    }
+
+    public function hasActiveTicketsStatus(): bool
+    {
+        return in_array($this->trang_thai, [self::STATUS_PAID, self::STATUS_PARTIAL_REFUND], true);
+    }
 
     public function khachHang(): BelongsTo
     {
@@ -99,5 +145,10 @@ class DonHang extends Model
     public function giaoDichs(): HasMany
     {
         return $this->hasMany(GiaoDichThanhToan::class, 'ma_don', 'ma_don');
+    }
+
+    public function giaoDichChiTiets(): HasMany
+    {
+        return $this->hasMany(GiaoDich::class, 'ma_don', 'ma_don');
     }
 }

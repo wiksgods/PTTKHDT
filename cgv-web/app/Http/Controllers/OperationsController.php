@@ -12,6 +12,7 @@ use App\Repositories\SuatChieuRepository;
 use App\Services\BookingService;
 use App\Services\InventoryService;
 use App\Services\OperationsService;
+use App\Services\PayosService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ class OperationsController extends Controller
         private BookingService $bookingService,
         private OperationsService $opsService,
         private InventoryService $inventoryService,
+        private PayosService $payosService,
     ) {}
 
     public function overview(): View
@@ -448,10 +450,112 @@ class OperationsController extends Controller
             $ticket = $this->orderRepo->findOrderByTicketOrOrderCode('VE-88412');
         }
 
+        // Tự động đồng bộ & chuẩn hóa mã BIN + gợi ý tài khoản ngân hàng khách vừa chuyển / đã nhớ
+        $rememberedAccounts = collect();
+        $prefillBank = ['bin' => '', 'account' => '', 'name' => '', 'source' => null];
+        if ($ticket) {
+            // Nếu đơn trả qua payOS mà chưa lưu đủ STK/BIN đối ứng, tự truy vấn payOS 1 lần để lấy counterAccount*
+            if (
+                str_starts_with((string) $ticket->ma_tra_cuu_cong, 'PAYOS-')
+                && (empty($ticket->tai_khoan_hoan_so) || empty($ticket->tai_khoan_hoan_bin))
+                && ! app()->runningUnitTests()
+            ) {
+                $payosCode = substr((string) $ticket->ma_tra_cuu_cong, 6);
+                $statusRes = $this->payosService->getPaymentStatus($payosCode, 4);
+                if (! empty($statusRes['ok']) && ! empty($statusRes['data'])) {
+                    $meta = $this->payosService->extractPaymentMeta($statusRes['data']);
+                    $normBin = PayosService::normalizeToNapasBin($meta['counter_bank_id'] ?? null, $meta['counter_bank_name'] ?? null);
+                    $upd = [];
+                    if ($normBin) {
+                        $upd['tai_khoan_hoan_bin'] = $normBin;
+                    }
+                    if (! empty($meta['counter_account_number'])) {
+                        $upd['tai_khoan_hoan_so'] = $meta['counter_account_number'];
+                    }
+                    if (! empty($meta['counter_account_name'])) {
+                        $upd['tai_khoan_hoan_ten'] = $meta['counter_account_name'];
+                    }
+                    if (count($upd) > 0) {
+                        $ticket->update($upd);
+                        PayosService::rememberCustomerRefundBank($ticket->ma_kh, $normBin, $meta['counter_account_number'] ?? null, $meta['counter_account_name'] ?? null);
+                    }
+                }
+            }
+
+            // Chuẩn hóa mã CITAD 8 số cũ (VD: 01201001 -> 970415 VietinBank) sang BIN NAPAS 6 số
+            $orderBin = PayosService::normalizeToNapasBin($ticket->tai_khoan_hoan_bin) ?: (string) ($ticket->tai_khoan_hoan_bin ?? '');
+            if ($orderBin !== '' && $orderBin !== (string) $ticket->tai_khoan_hoan_bin && strlen($orderBin) === 6) {
+                $ticket->update(['tai_khoan_hoan_bin' => $orderBin]);
+                PayosService::rememberCustomerRefundBank($ticket->ma_kh, $orderBin, $ticket->tai_khoan_hoan_so, $ticket->tai_khoan_hoan_ten);
+            }
+
+            $custBank = $ticket->khachHang;
+            $custBin = $custBank ? (PayosService::normalizeToNapasBin($custBank->tai_khoan_hoan_bin) ?: (string) ($custBank->tai_khoan_hoan_bin ?? '')) : '';
+
+            // Tập hợp danh sách tài khoản ngân hàng đã chuyển gần đây của chính khách hàng này
+            if ($ticket->ma_kh) {
+                $recentTxs = \App\Models\GiaoDich::whereHas('donHang', fn ($q) => $q->where('ma_kh', $ticket->ma_kh))
+                    ->whereNotNull('so_tai_khoan_nhan')
+                    ->where('so_tai_khoan_nhan', '!=', '')
+                    ->orderByDesc('thoi_gian')
+                    ->limit(10)
+                    ->get();
+
+                $seenAcc = [];
+                foreach ($recentTxs as $rtx) {
+                    $accNo = trim((string) $rtx->so_tai_khoan_nhan);
+                    $rBin = PayosService::normalizeToNapasBin($rtx->ma_ngan_hang_nhan, $rtx->ten_ngan_hang_nhan) ?: (string) ($rtx->ma_ngan_hang_nhan ?? '');
+                    $key = $rBin.'|'.$accNo;
+                    if ($accNo !== '' && ! isset($seenAcc[$key])) {
+                        $seenAcc[$key] = true;
+                        $rememberedAccounts->push([
+                            'bin' => $rBin,
+                            'bank_name' => $rBin !== '' ? PayosService::bankNameFromBin($rBin) : ($rtx->ten_ngan_hang_nhan ?: 'Ngân hàng'),
+                            'account' => $accNo,
+                            'name' => trim((string) ($rtx->ten_chu_tai_khoan ?? '')),
+                            'order_id' => $rtx->ma_don,
+                        ]);
+                    }
+                }
+            }
+
+            if ($custBank && ! empty($custBank->tai_khoan_hoan_so)) {
+                $existsInList = $rememberedAccounts->contains(fn ($it) => $it['account'] === $custBank->tai_khoan_hoan_so);
+                if (! $existsInList) {
+                    $rememberedAccounts->prepend([
+                        'bin' => $custBin,
+                        'bank_name' => $custBin !== '' ? PayosService::bankNameFromBin($custBin) : 'Ngân hàng đã lưu',
+                        'account' => (string) $custBank->tai_khoan_hoan_so,
+                        'name' => (string) ($custBank->tai_khoan_hoan_ten ?? ''),
+                        'order_id' => null,
+                    ]);
+                }
+            }
+
+            $prefillBin = $orderBin !== '' ? $orderBin : ($custBin !== '' ? $custBin : (string) ($rememberedAccounts->first()['bin'] ?? ''));
+            $prefillAcc = trim((string) ($ticket->tai_khoan_hoan_so ?: ($custBank?->tai_khoan_hoan_so ?? ($rememberedAccounts->first()['account'] ?? ''))));
+            $prefillName = trim((string) ($ticket->tai_khoan_hoan_ten ?: ($custBank?->tai_khoan_hoan_ten ?? ($rememberedAccounts->first()['name'] ?? ''))));
+
+            $prefillBank = [
+                'bin' => $prefillBin,
+                'account' => $prefillAcc,
+                'name' => $prefillName,
+                'source' => ! empty($ticket->tai_khoan_hoan_so)
+                    ? 'Tài khoản khách vừa chuyển cho đơn này'
+                    : ($prefillAcc !== '' ? 'Tài khoản đã nhớ từ giao dịch trước của khách' : null),
+            ];
+        }
+
         $perms = session('auth_permissions', []);
         $status = $ticket ? $this->orderRepo->resolveTicketDisplayStatus($ticket) : 'Không tìm thấy';
-        $eval = $this->opsService->evaluateRefundEligibility($ticket, is_array($perms) ? $perms : []);
+        $eval = $this->opsService->evaluateRefundEligibility(
+            $ticket,
+            is_array($perms) ? $perms : [],
+            null,
+            ['for_display' => true]
+        );
         $supportOrders = $this->opsService->recentSupportOrders();
+        $lateRefundQueue = $this->opsService->latePaymentRefundQueue();
 
         return view('ops.refund', [
             'query' => $query,
@@ -461,6 +565,13 @@ class OperationsController extends Controller
             'ineligibleReason' => $eval['reason'],
             'refundAmount' => $eval['refundAmount'],
             'minRefundHours' => $eval['minHours'],
+            'refundEval' => $eval,
+            'breakdown' => $eval['breakdown'],
+            'lateRefundQueue' => $lateRefundQueue,
+            'payoutStatus' => $this->payosService->payoutConfigStatus(),
+            'bankBins' => PayosService::supportedBankBins(),
+            'prefillBank' => $prefillBank,
+            'rememberedAccounts' => $rememberedAccounts,
             'supportOrders' => $supportOrders,
             'staffName' => session('auth_staff_name', 'Trần Hùng'),
             'staffSub' => session('auth_staff_sub', 'Ca tối · 14:00 – 22:00'),
@@ -486,9 +597,23 @@ class OperationsController extends Controller
         $method = (string) $request->input('refund_method', 'Tiền mặt tại quầy');
         $perms = session('auth_permissions', []);
 
-        $res = $this->opsService->refundTicket($code, $reason, $method, is_array($perms) ? $perms : []);
+        $rawVeIds = $request->input('ve_ids');
+        $veIds = is_array($rawVeIds) ? $rawVeIds : (is_string($rawVeIds) && trim($rawVeIds) !== '' ? explode(',', $rawVeIds) : null);
 
-        return redirect()->route('ops.refund', ['q' => $code])
+        $options = [
+            've_ids' => $veIds,
+            'refund_scope' => (string) $request->input('refund_scope', ''),
+            'include_combo' => $request->boolean('include_combo', false),
+            'staff_id' => session('auth_staff_id', 'NV01'),
+            'bank_bin' => $request->input('bank_bin'),
+            'bank_account' => $request->input('bank_account'),
+            'bank_account_name' => $request->input('bank_account_name'),
+            'use_payos_payout' => $request->boolean('use_payos_payout', false),
+        ];
+
+        $res = $this->opsService->refundTicket($code, $reason, $method, is_array($perms) ? $perms : [], $options);
+
+        return redirect()->route('ops.refund', ['q' => $res['order']?->ma_don ?? $code])
             ->with($res['ok'] ? 'toast_success' : 'toast_error', $res['message']);
     }
 
@@ -514,7 +639,14 @@ class OperationsController extends Controller
             ? max(0, (int) $request->input('actual_counted_direct'))
             : (max(0, (int) $request->input('n500', 0)) * 500000
                 + max(0, (int) $request->input('n200', 0)) * 200000
-                + max(0, (int) $request->input('n100_50', 0)) * 50000);
+                + max(0, (int) $request->input('n100', 0)) * 100000
+                + max(0, (int) $request->input('n100_50', 0)) * 50000
+                + max(0, (int) $request->input('n20', 0)) * 20000
+                + max(0, (int) $request->input('n10', 0)) * 10000
+                + max(0, (int) $request->input('n5', 0)) * 5000
+                + max(0, (int) $request->input('n2', 0)) * 2000
+                + max(0, (int) $request->input('n1', 0)) * 1000
+                + max(0, (int) $request->input('n_odd', 0)));
         $maBb = $metrics['maBb'] ?? (str_contains($shiftSelect, 'sáng') ? 'BB-3011-C1' : 'BB-3011-C2');
 
         $this->opsService->saveShiftHandover([

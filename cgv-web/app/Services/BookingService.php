@@ -199,16 +199,21 @@ class BookingService
                 $voucherError = "Mã {$v->ma_voucher} hiện không còn hiệu lực ({$v->trang_thai}).";
             } elseif ($v->so_luot_con_lai <= 0) {
                 $voucherError = "Mã {$v->ma_voucher} đã hết lượt sử dụng.";
-            } elseif ($ticketSubtotal < (int) $v->don_toi_thieu) {
-                $need = CgvFormat::vnd((int) $v->don_toi_thieu);
-                $missing = CgvFormat::vnd((int) $v->don_toi_thieu - $ticketSubtotal);
-                $voucherError = "Mã {$v->ma_voucher} yêu cầu tiền vé tối thiểu {$need} (đơn hiện tại còn thiếu {$missing}).";
             } else {
-                $appliedVoucher = $v;
-                $discount += $v->loai_giam === 'fixed'
-                    ? (int) $v->gia_tri_giam
-                    : (int) round(($ticketSubtotal * (int) $v->gia_tri_giam) / 100);
-                $voucherMessage = "Đã áp dụng mã {$v->ma_voucher} (giảm {$v->hien_thi_giam}).";
+                $eligibility = $v->checkEligibility($customer);
+                if (! $eligibility['ok']) {
+                    $voucherError = $eligibility['message'];
+                } elseif ($ticketSubtotal < (int) $v->don_toi_thieu) {
+                    $need = CgvFormat::vnd((int) $v->don_toi_thieu);
+                    $missing = CgvFormat::vnd((int) $v->don_toi_thieu - $ticketSubtotal);
+                    $voucherError = "Mã {$v->ma_voucher} yêu cầu tiền vé tối thiểu {$need} (đơn hiện tại còn thiếu {$missing}).";
+                } else {
+                    $appliedVoucher = $v;
+                    $discount += $v->loai_giam === 'fixed'
+                        ? (int) $v->gia_tri_giam
+                        : (int) round(($ticketSubtotal * (int) $v->gia_tri_giam) / 100);
+                    $voucherMessage = "Đã áp dụng mã {$v->ma_voucher} (giảm {$v->hien_thi_giam}).";
+                }
             }
         }
 
@@ -603,7 +608,7 @@ class BookingService
 
             if (! empty($params['hold_order_id'])) {
                 $candidateHold = DonHang::lockForUpdate()->find((string) $params['hold_order_id']);
-                if (! $candidateHold || $candidateHold->trang_thai === 'Hết hạn' || $candidateHold->trang_thai === 'Đã hủy') {
+                if (! $candidateHold || in_array($candidateHold->trang_thai, [DonHang::STATUS_EXPIRED, DonHang::STATUS_CANCELLED, DonHang::STATUS_NEEDS_REFUND, DonHang::STATUS_REFUNDED], true)) {
                     throw new RuntimeException('Đã hết thời gian giữ ghế. Các ghế đã được mở bán lại, vui lòng chọn lại ghế.');
                 }
                 if ($candidateHold->trang_thai === 'Đã thanh toán') {
@@ -769,10 +774,12 @@ class BookingService
             // Xuất kho nguyên liệu theo combo đã bán (VH05)
             $this->inventoryService->deductForOrder($don, $summary['comboLines'], $params['ma_nv'] ?? null);
 
-            // Ghi nhận duy nhất 1 giao dịch thành công (RB7)
+            // Ghi nhận duy nhất 1 giao dịch thành công (RB7) vào cả giao_dich_thanh_toan & giaodich
             $this->orderRepo->recordPaymentTransaction([
                 'ma_giao_dich' => 'GD-'.$now->format('Ymd').'-'.random_int(1000, 9999),
                 'ma_don' => $don->ma_don,
+                'so_ghe' => implode(', ', $seatCodes),
+                'pham_vi' => \App\Models\GiaoDich::SCOPE_ORDER,
                 'loai_giao_dich' => 'Thanh toán',
                 'phuong_thuc' => $don->phuong_thuc,
                 'so_tien' => $don->tong_thanh_toan,

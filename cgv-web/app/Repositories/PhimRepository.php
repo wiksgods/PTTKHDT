@@ -18,10 +18,12 @@ class PhimRepository
     public function filter(?string $query, ?string $status, ?string $format): Collection
     {
         return Phim::query()
-            ->when($status && $status !== 'Tất cả', fn ($q) => $q->where('trang_thai', $status))
             ->orderBy('ma_phim')
             ->get()
-            ->filter(function (Phim $mv) use ($query, $format) {
+            ->filter(function (Phim $mv) use ($query, $status, $format) {
+                if ($status && $status !== 'Tất cả' && $mv->trang_thai !== $status) {
+                    return false;
+                }
                 $okQ = true;
                 if ($query) {
                     $needle = mb_strtolower(trim($query));

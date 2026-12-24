@@ -77,21 +77,16 @@
                     @endforeach
                 </div>
 
-                {{-- Free 0 VND Order Panel --}}
+                {{-- Free 0 VND Order Notice (single CTA remains in summary sidebar) --}}
                 <div id="payment-free-area" class="pt-2 {{ $isFreeOrder ? '' : 'hidden' }}">
-                    <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div class="space-y-1.5">
-                            <p class="inline-flex items-center gap-2 text-sm font-bold text-emerald-300">
-                                <x-icon name="check" class="size-4" />
-                                Đơn hàng miễn phí (0 đ) — Không cần quét mã VietQR
-                            </p>
-                            <p class="text-xs text-slate-300 leading-relaxed">
-                                Mã ưu đãi / điểm thưởng đã thanh toán 100% giá trị đơn hàng. Bấm <strong>Xác nhận xuất vé (0 đ)</strong> để nhận mã vé QR ngay lập tức.
-                            </p>
-                        </div>
-                        <button type="submit" class="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 cursor-pointer">
-                            Xác nhận xuất vé (0 đ) →
-                        </button>
+                    <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/35 p-5 space-y-1.5">
+                        <p class="inline-flex items-center gap-2 text-sm font-bold text-emerald-300">
+                            <x-icon name="check" class="size-4" />
+                            Đơn hàng miễn phí (0 đ) — Không cần quét mã VietQR
+                        </p>
+                        <p class="text-xs text-slate-300 leading-relaxed">
+                            Mã ưu đãi / điểm thưởng đã thanh toán 100% giá trị đơn hàng. Bấm nút <strong>Xác nhận xuất vé (0 đ)</strong> ở khung thanh toán để nhận mã vé QR ngay lập tức.
+                        </p>
                     </div>
                 </div>
 
@@ -232,6 +227,7 @@
             :showtime="$showtime"
             :summary="$summary"
             :draft="$draft"
+            :savedVouchers="$savedVouchers ?? collect()"
             :ctaLabel="$ctaText"
             :ctaIcon="$isFreeOrder ? 'check' : ($isCardMethod ? 'arrow-right' : 'refresh-cw')"
             ctaFormId="payment-complete-form"
@@ -259,7 +255,11 @@
             orderCode,
             payosStatusUrlTemplate,
             (res) => {
-                window.cgvToast('Đã nhận chuyển khoản qua payOS! Đang xuất vé...', 'success');
+                if (res?.latePayment) {
+                    window.cgvToast(res.message || 'Thanh toán đến sau khi quá hạn giữ ghế — đang chuyển sang trang hoàn tiền...', 'warning');
+                } else {
+                    window.cgvToast('Đã nhận chuyển khoản qua payOS! Đang xuất vé...', 'success');
+                }
                 if (res.redirectUrl) window.location.href = res.redirectUrl;
             },
             (st) => {
@@ -313,6 +313,14 @@
                 ? 'Xác nhận xuất vé (0 đ)'
                 : (isCard ? 'Thanh toán qua cổng thử nghiệm' : 'Kiểm tra giao dịch');
         }
+        const activeIconKey = isFree ? 'check' : (isCard ? 'arrow' : 'refresh');
+        ['check', 'arrow', 'refresh'].forEach((k) => {
+            const el = document.getElementById(`summary-cta-icon-${k}`);
+            if (!el) return;
+            const show = k === activeIconKey;
+            el.classList.toggle('hidden', !show);
+            el.classList.toggle('inline-flex', show);
+        });
         if (ctaSubmit) {
             if (!isFree && isCard) {
                 ctaSubmit.setAttribute('formaction', gatewayStartUrl);
@@ -508,13 +516,22 @@
                 const removeBtn = document.getElementById('summary-remove-voucher');
                 if (removeBtn) removeBtn.classList.toggle('hidden', voucherCode.trim() === '');
                 if (badge && badgeText) {
-                    if (data.summary.appliedVoucher) {
-                        badge.classList.remove('hidden');
-                        badgeText.textContent = `Đã giảm ${data.summary.appliedVoucher.hien_thi_giam} cho hội viên`;
-                    } else {
-                        badge.classList.add('hidden');
+                    const hasApplied = Boolean(data.summary.appliedVoucher);
+                    badge.classList.toggle('hidden', !hasApplied);
+                    badge.classList.toggle('inline-flex', hasApplied);
+                    if (hasApplied) {
+                        badgeText.textContent = `Đã giảm ${data.summary.appliedVoucher.hien_thi_giam} (${data.summary.appliedVoucher.ma_voucher})`;
                     }
                 }
+                const activeCode = (data.summary.appliedVoucher?.ma_voucher || voucherCode || '').trim().toUpperCase();
+                document.querySelectorAll('[data-saved-voucher-pick]').forEach((chip) => {
+                    const matched = activeCode !== '' && chip.dataset.savedVoucherPick?.toUpperCase() === activeCode;
+                    chip.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ' + (
+                        matched
+                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                            : 'bg-[#1B1D27] hover:bg-[#252938] text-slate-200 ring-1 ring-white/[0.08]'
+                    );
+                });
                 if (errEl) {
                     if (data.summary.voucherError) {
                         errEl.textContent = data.summary.voucherError;
@@ -552,6 +569,13 @@
     }
 
     document.getElementById('summary-apply-voucher')?.addEventListener('click', () => syncPaymentDiscount(true));
+    document.querySelectorAll('[data-saved-voucher-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const inp = document.getElementById('summary-voucher-input');
+            if (inp) inp.value = btn.dataset.savedVoucherPick || '';
+            syncPaymentDiscount(true);
+        });
+    });
     document.getElementById('summary-remove-voucher')?.addEventListener('click', () => {
         const inp = document.getElementById('summary-voucher-input');
         if (inp) inp.value = '';
@@ -576,7 +600,9 @@
     });
 
     @if ($payosOk && ! empty($payosData['orderCode']) && $activeMethod !== 'ATM / Visa / Mastercard')
-        startPaymentPayosPoll(@json($payosData['orderCode']));
+        document.addEventListener('DOMContentLoaded', () => {
+            startPaymentPayosPoll(@json($payosData['orderCode']));
+        });
     @elseif (! $isFreeOrder && $activeMethod !== 'ATM / Visa / Mastercard' && ! empty($payos['configured']))
         document.addEventListener('DOMContentLoaded', () => {
             if (!payosAutoRetried && !(document.getElementById('payos-order-code-input')?.value || '').trim()) {

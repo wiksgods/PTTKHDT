@@ -40,6 +40,138 @@ class CgvFormat
         }
     }
 
+    /**
+     * Kiểm tra số điện thoại: chỉ cho phép chữ số (10–11 số, bắt đầu bằng 0); cho phép bỏ trống -> null.
+     *
+     * @return array{ok: bool, value: ?string, message: ?string}
+     */
+    public static function validatePhone(?string $raw): array
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return ['ok' => true, 'value' => null, 'message' => null];
+        }
+        if (preg_match('/[^0-9]/', $clean)) {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Số điện thoại chỉ được phép nhập chữ số (không chứa chữ cái hoặc ký tự đặc biệt).',
+            ];
+        }
+        if (! preg_match('/^0\d{9,10}$/', $clean)) {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Số điện thoại phải gồm 10–11 chữ số và bắt đầu bằng số 0 (VD: 0909123456).',
+            ];
+        }
+
+        return ['ok' => true, 'value' => $clean, 'message' => null];
+    }
+
+    /**
+     * Kiểm tra ngày sinh chặt chẽ (DD/MM/YYYY hoặc YYYY-MM-DD, không chữ/ký tự lạ, năm 1900..hôm nay).
+     *
+     * @return array{ok: bool, value: ?string, message: ?string}
+     */
+    public static function validateDob(?string $raw): array
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return ['ok' => true, 'value' => null, 'message' => null];
+        }
+        if (preg_match('/[^0-9\/\-]/', $clean)) {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Ngày sinh chỉ được nhập số theo định dạng DD/MM/YYYY (không chứa chữ cái hoặc ký tự đặc biệt).',
+            ];
+        }
+
+        $day = 0;
+        $month = 0;
+        $year = 0;
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/', $clean, $m)) {
+            [$day, $month, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $clean, $m)) {
+            [$year, $month, $day] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } else {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Ngày sinh phải đúng định dạng DD/MM/YYYY (VD: 15/08/2004).',
+            ];
+        }
+
+        if (! checkdate($month, $day, $year)) {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Ngày sinh không tồn tại trên lịch. Vui lòng kiểm tra lại ngày/tháng/năm.',
+            ];
+        }
+
+        $dt = Carbon::createFromDate($year, $month, $day, 'Asia/Ho_Chi_Minh')->startOfDay();
+        $today = Carbon::today('Asia/Ho_Chi_Minh');
+        if ($year < 1900 || $dt->gt($today)) {
+            return [
+                'ok' => false,
+                'value' => null,
+                'message' => 'Ngày sinh không hợp lệ (chỉ từ 01/01/1900 đến tối đa '.$today->format('d/m/Y').').',
+            ];
+        }
+
+        return ['ok' => true, 'value' => $dt->format('Y-m-d'), 'message' => null];
+    }
+
+    /**
+     * Chuẩn hóa chuỗi ngày (DD/MM/YYYY hoặc YYYY-MM-DD) sang YYYY-MM-DD cho `<input type="date">`.
+     */
+    public static function toDateInputValue(?string $raw): string
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return '';
+        }
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $clean, $m)) {
+            [$y, $mo, $d] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+
+            return checkdate($mo, $d, $y) ? sprintf('%04d-%02d-%02d', $y, $mo, $d) : '';
+        }
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/', $clean, $m)) {
+            [$d, $mo, $y] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+
+            return checkdate($mo, $d, $y) ? sprintf('%04d-%02d-%02d', $y, $mo, $d) : '';
+        }
+
+        return '';
+    }
+
+    /**
+     * Kiểm tra điểm tích lũy: chỉ cho phép số nguyên không âm (0–9), không chấp nhận dấu âm hay chữ/ký tự lạ.
+     *
+     * @return array{ok: bool, value: int, message: ?string}
+     */
+    public static function validatePoints(mixed $raw, int $default = 0): array
+    {
+        if ($raw === null) {
+            return ['ok' => true, 'value' => max(0, $default), 'message' => null];
+        }
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return ['ok' => true, 'value' => max(0, $default), 'message' => null];
+        }
+        if (str_starts_with($clean, '-') || ! preg_match('/^\d+$/', $clean)) {
+            return [
+                'ok' => false,
+                'value' => 0,
+                'message' => 'Điểm tích lũy chỉ được nhập chữ số nguyên không âm (không được nhập số âm, chữ hoặc ký tự đặc biệt).',
+            ];
+        }
+
+        return ['ok' => true, 'value' => (int) $clean, 'message' => null];
+    }
+
     public static function tierShortLabel(?string $tier): string
     {
         $clean = trim((string) $tier);
@@ -135,7 +267,14 @@ class CgvFormat
             new RendererStyle($size, $margin),
             new SvgImageBackEnd()
         );
-        $svg = (new Writer($renderer))->writeString($value !== '' ? $value : 'CGV-EMPTY');
+        $writer = new Writer($renderer);
+        $content = trim($value) !== '' ? $value : 'CGV-EMPTY';
+
+        try {
+            $svg = $writer->writeString($content, 'UTF-8');
+        } catch (Throwable) {
+            $svg = $writer->writeString('CGV-INVALID', 'UTF-8');
+        }
 
         return preg_replace('/<\?xml[^>]*\?>\s*/', '', $svg) ?: $svg;
     }
@@ -235,7 +374,7 @@ class CgvFormat
                 'badge' => '! KIỂM TRA ĐỘ TUỔI',
                 'tone' => 'error',
                 'lines' => [
-                    'Vé VE-88410 · Lật Mặt 8 · Nhãn C16.',
+                    'Vé VE-88410 · Lật Mặt 8 · Nhãn T16.',
                     'Khách chưa đủ 16 tuổi theo quy định.',
                     'Vui lòng hướng dẫn khách đến quầy hỗ trợ.',
                 ],

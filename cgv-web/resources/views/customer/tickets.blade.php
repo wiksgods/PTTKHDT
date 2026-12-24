@@ -38,10 +38,12 @@
                     <option value="ALL" {{ $statusFilter === 'ALL' ? 'selected' : '' }}>Tất cả trạng thái</option>
                     <option value="UPCOMING" {{ $statusFilter === 'UPCOMING' ? 'selected' : '' }}>Vé sắp chiếu</option>
                     <option value="Sắp chiếu" {{ $statusFilter === 'Sắp chiếu' ? 'selected' : '' }}>Sắp chiếu</option>
+                    <option value="Hoàn tiền một phần" {{ $statusFilter === 'Hoàn tiền một phần' ? 'selected' : '' }}>Hoàn tiền một phần</option>
+                    <option value="Cần hoàn tiền" {{ $statusFilter === 'Cần hoàn tiền' ? 'selected' : '' }}>Cần hoàn tiền (Thanh toán trễ)</option>
                     <option value="Chờ thanh toán" {{ $statusFilter === 'Chờ thanh toán' ? 'selected' : '' }}>Chờ thanh toán</option>
                     <option value="Chờ xác nhận cổng" {{ $statusFilter === 'Chờ xác nhận cổng' ? 'selected' : '' }}>Chờ xác nhận cổng</option>
                     <option value="Đã sử dụng" {{ $statusFilter === 'Đã sử dụng' ? 'selected' : '' }}>Đã sử dụng</option>
-                    <option value="Đã hủy" {{ in_array($statusFilter, ['Đã hủy', 'Đã hoàn vé'], true) ? 'selected' : '' }}>Đã hủy / Hoàn vé</option>
+                    <option value="Hoàn tiền" {{ in_array($statusFilter, ['Hoàn tiền', 'Đã hoàn vé', 'Đã hủy'], true) ? 'selected' : '' }}>Hoàn tiền / Đã hủy</option>
                     <option value="Hết hạn" {{ $statusFilter === 'Hết hạn' ? 'selected' : '' }}>Hết hạn giữ ghế</option>
                 </select>
                 @if ($ticketQuery !== '' || $statusFilter !== 'ALL')
@@ -59,7 +61,8 @@
                     $status = $activeTicket->display_status;
                     $isPendingPayment = $status === 'Chờ thanh toán';
                     $isPendingGateway = $status === 'Chờ xác nhận cổng';
-                    $isNoQr = in_array($status, ['Chờ thanh toán', 'Chờ xác nhận cổng', 'Đã hủy', 'Đã hoàn vé', 'Hết hạn'], true);
+                    $isLateNeedsRefund = $status === 'Cần hoàn tiền';
+                    $isNoQr = in_array($status, ['Chờ thanh toán', 'Chờ xác nhận cổng', 'Cần hoàn tiền', 'Đã hủy', 'Hoàn tiền', 'Đã hoàn vé', 'Hết hạn'], true);
                     $seatTickets = $activeTicket->ves->sortBy(fn ($v) => ($v->ghe?->hang_ghe ?? '').str_pad((string) ($v->ghe?->so_thu_tu ?? 0), 2, '0', STR_PAD_LEFT))->values();
                     $qrItems = $seatTickets->map(function ($v, $idx) use ($activeTicket) {
                         $seatCode = trim(($v->ghe?->hang_ghe ?? '').($v->ghe?->so_thu_tu ?? ''));
@@ -95,9 +98,10 @@
                     $activeQrItem = $qrItems->get($activeQrIndex);
                     $badgeTone = match ($status) {
                         'Sắp chiếu' => 'bg-[#EAF5EE] text-[#1F7A47]',
-                        'Chờ thanh toán' => 'bg-amber-100 text-amber-800',
+                        'Hoàn tiền một phần' => 'bg-sky-100 text-sky-800',
+                        'Chờ thanh toán', 'Cần hoàn tiền' => 'bg-amber-100 text-amber-800',
                         'Chờ xác nhận cổng' => 'bg-sky-100 text-sky-800',
-                        'Đã hủy', 'Đã hoàn vé', 'Hết hạn' => 'bg-[#FFF1F3] text-[#C6283B]',
+                        'Đã hủy', 'Hoàn tiền', 'Đã hoàn vé', 'Hết hạn' => 'bg-[#FFF1F3] text-[#C6283B]',
                         default => 'bg-slate-100 text-slate-600',
                     };
                 @endphp
@@ -129,6 +133,9 @@
                                         {{ $activeTicket->hang_ghe_label ?? 'GHẾ VIP' }}
                                     </p>
                                     <p class="text-xl font-extrabold text-[#141620] mt-0.5">{{ $activeTicket->ghe_tom_tat ?: '—' }}</p>
+                                    @if (! empty($activeTicket->ghe_da_hoan))
+                                        <p class="text-[11px] font-semibold text-[#C6283B] mt-0.5">Ghế đã hoàn: {{ $activeTicket->ghe_da_hoan }}</p>
+                                    @endif
                                 </div>
                             </div>
 
@@ -158,15 +165,17 @@
 
                         <div class="sm:pl-6 flex flex-col items-center justify-center shrink-0 text-center space-y-2 max-w-[230px]">
                             @if ($isNoQr)
-                                <div id="ticket-no-qr-notice" class="rounded-xl p-3.5 text-left space-y-2 {{ $isPendingGateway ? 'bg-sky-50 text-sky-900' : ($isPendingPayment ? 'bg-amber-50 text-amber-900' : 'bg-rose-50 text-rose-900') }}">
+                                <div id="ticket-no-qr-notice" class="rounded-xl p-3.5 text-left space-y-2 {{ $isPendingGateway ? 'bg-sky-50 text-sky-900' : (($isPendingPayment || $isLateNeedsRefund) ? 'bg-amber-50 text-amber-900' : 'bg-rose-50 text-rose-900') }}">
                                     <p class="text-[11px] font-extrabold uppercase tracking-wider">
-                                        {{ $isPendingPayment ? 'Chờ thanh toán · Chưa có QR' : ($isPendingGateway ? 'Chờ đối soát cổng · Chưa có QR' : $status.' · Không có QR') }}
+                                        {{ $isPendingPayment ? 'Chờ thanh toán · Chưa có QR' : ($isPendingGateway ? 'Chờ đối soát cổng · Chưa có QR' : ($isLateNeedsRefund ? 'Thanh toán trễ · Chờ hoàn tiền' : $status.' · Không có QR')) }}
                                     </p>
                                     <p class="text-[11px] leading-relaxed">
                                         @if ($isPendingPayment)
                                             Chưa xuất QR vì đơn đang chờ thanh toán (giữ tới {{ $activeTicket->han_giu_cho?->format('H:i') ?? 'hết hạn' }}).
                                         @elseif ($isPendingGateway)
                                             Chưa có QR vì đang chờ đối soát cổng ({{ $activeTicket->ma_tra_cuu_cong ?? 'Đang đối soát' }}).
+                                        @elseif ($isLateNeedsRefund)
+                                            Tiền về sau khi quá hạn giữ ghế nên chỗ đã được giải phóng. Số tiền {{ \App\Support\CgvFormat::vnd($activeTicket->so_tien_can_hoan ?: $activeTicket->tong_thanh_toan) }} đang được xử lý hoàn trả ({{ $activeTicket->ma_yeu_cau ?: $activeTicket->ma_don }}).
                                         @else
                                             Đơn «{{ $status }}» không còn mã QR hiệu lực.
                                         @endif
@@ -329,9 +338,10 @@
                                     $seatLabel = $seatCount > 0 ? "{$seatCount} ghế ({$t->ghe_tom_tat})" : 'Đơn F&B';
                                     $stBadgeClass = match ($st) {
                                         'Sắp chiếu' => 'bg-[#1A3326] text-emerald-400',
-                                        'Chờ thanh toán' => 'bg-amber-500/20 text-amber-300',
+                                        'Hoàn tiền một phần' => 'bg-sky-500/20 text-sky-300',
+                                        'Chờ thanh toán', 'Cần hoàn tiền' => 'bg-amber-500/20 text-amber-300',
                                         'Chờ xác nhận cổng' => 'bg-sky-500/20 text-sky-300',
-                                        'Đã hủy', 'Đã hoàn vé', 'Hết hạn' => 'bg-[#3A1A22] text-rose-400',
+                                        'Đã hủy', 'Hoàn tiền', 'Đã hoàn vé', 'Hết hạn' => 'bg-[#3A1A22] text-rose-400',
                                         default => 'bg-[#242733] text-slate-300',
                                     };
                                     $stBadgeText = match ($st) {
@@ -402,7 +412,7 @@
                                         <a href="{{ route('tickets.index', ['ticket' => $tx->ma_don, 'q' => $ticketQuery, 'status' => $statusFilter]) }}" class="text-[11px] font-semibold text-[#E6B85C] hover:underline">{{ $tx->ma_don }}</a>
                                     </div>
                                     <p class="text-[11px] text-slate-300 truncate">
-                                        {{ $tx->phuong_thuc }} · Mã GD {{ $tx->ma_giao_dich }}@if ($tx->ma_tham_chieu) · Ref {{ $tx->ma_tham_chieu }}@endif · {{ $txTimeLabel }}
+                                        {{ $tx->phuong_thuc }} · Mã GD {{ $tx->ma_giao_dich }}{{ $tx->so_ghe ? ' · Ghế '.$tx->so_ghe : '' }}{{ $tx->ma_tham_chieu ? ' · Ref '.$tx->ma_tham_chieu : '' }} · {{ $txTimeLabel }}
                                     </p>
                                     @if (! empty($tx->ly_do))
                                         <p class="text-[11px] text-slate-400 truncate">{{ $tx->ly_do }}</p>
@@ -483,7 +493,7 @@
             @if ($activeTicket->email_gui_trang_thai === 'Gửi lỗi' && $activeTicket->email_gui_loi)
                 <p class="text-[11px] text-rose-300 break-words">{{ $activeTicket->email_gui_loi }}</p>
             @endif
-            @if ($activeTicket->trang_thai === 'Đã thanh toán')
+            @if ($activeTicket->hasActiveTicketsStatus())
                 <form method="POST" action="{{ route('tickets.resend_email', $activeTicket->ma_don) }}" class="space-y-2 pt-1">
                     @csrf
                     <div class="flex flex-col sm:flex-row gap-2">
@@ -502,7 +512,7 @@
             @endif
         </div>
 
-        @if (! $activeTicket->ma_yeu_cau && ! $activeTicket->yeu_cau_ho_tro && in_array($activeTicket->trang_thai, ['Đã thanh toán', 'Chờ cổng thanh toán', 'Chờ thanh toán'], true))
+        @if (! $activeTicket->ma_yeu_cau && ! $activeTicket->yeu_cau_ho_tro && in_array($activeTicket->trang_thai, ['Đã thanh toán', 'Hoàn tiền một phần', 'Cần hoàn tiền', 'Chờ cổng thanh toán', 'Chờ thanh toán'], true))
             <form method="POST" action="{{ route('tickets.support', $activeTicket->ma_don) }}" class="space-y-2.5 text-xs">
                 @csrf
                 <label class="text-[11px] text-slate-400 block">Gửi yêu cầu hỗ trợ / hoàn vé</label>

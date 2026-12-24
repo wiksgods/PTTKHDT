@@ -54,10 +54,24 @@ class KhachHangRepository
             ->first();
     }
 
-    public function findConflictForMember(string $phone, string $email, string $excludeMaKh): ?KhachHang
+    public function findConflictForMember(?string $phone, ?string $email, string $excludeMaKh): ?KhachHang
     {
+        $phoneClean = trim((string) $phone);
+        $emailClean = mb_strtolower(trim((string) $email));
+        if ($phoneClean === '' && $emailClean === '') {
+            return null;
+        }
+
         return KhachHang::where('ma_kh', '!=', $excludeMaKh)
-            ->where(fn ($q) => $q->where('so_dien_thoai', trim($phone))->orWhere('email', trim($email)))
+            ->where(function ($q) use ($phoneClean, $emailClean) {
+                if ($phoneClean !== '') {
+                    $q->where('so_dien_thoai', $phoneClean);
+                }
+                if ($emailClean !== '') {
+                    $method = $phoneClean !== '' ? 'orWhereRaw' : 'whereRaw';
+                    $q->{$method}('LOWER(email) = ?', [$emailClean]);
+                }
+            })
             ->first();
     }
 
@@ -71,7 +85,7 @@ class KhachHangRepository
                 $okQ = true;
                 if ($search) {
                     $needle = mb_strtolower(trim($search));
-                    $hay = mb_strtolower($kh->ho_ten.' '.$kh->so_dien_thoai.' '.($card?->ma_the ?? ''));
+                    $hay = mb_strtolower($kh->ho_ten.' '.($kh->so_dien_thoai ?? '').' '.($kh->email ?? '').' '.($card?->ma_the ?? ''));
                     $okQ = str_contains($hay, $needle);
                 }
                 $okTier = true;
@@ -117,7 +131,10 @@ class KhachHangRepository
                 $okQ = true;
                 if ($search) {
                     $needle = mb_strtolower(trim($search));
-                    $okQ = str_contains(mb_strtolower($nv->ho_ten.' '.$nv->ma_nv), $needle);
+                    $okQ = str_contains(
+                        mb_strtolower($nv->ho_ten.' '.$nv->ma_nv.' '.($nv->ten_dang_nhap ?? '').' '.($nv->email ?? '')),
+                        $needle
+                    );
                 }
                 $okRole = true;
                 if ($roleFilter && $roleFilter !== 'ALL') {
@@ -139,8 +156,30 @@ class KhachHangRepository
         $lower = mb_strtolower($clean);
 
         return NhanVien::with('quyens')
-            ->whereRaw('UPPER(ten_dang_nhap) = ?', [$upper])
-            ->orWhereRaw('LOWER(email) = ?', [$lower])
+            ->where(function ($q) use ($upper, $lower) {
+                $q->whereRaw('UPPER(ten_dang_nhap) = ?', [$upper])
+                    ->orWhereRaw('UPPER(ma_nv) = ?', [$upper])
+                    ->orWhere(function ($q2) use ($lower) {
+                        $q2->whereNotNull('email')
+                            ->where('email', '!=', '')
+                            ->whereRaw('LOWER(email) = ?', [$lower]);
+                    });
+            })
+            ->first();
+    }
+
+    public function findConflictForStaffEmail(string $email, ?string $excludeMaNv = null): ?NhanVien
+    {
+        $normalized = mb_strtolower(trim($email));
+        if ($normalized === '') {
+            return null;
+        }
+
+        return NhanVien::query()
+            ->when($excludeMaNv !== null && $excludeMaNv !== '', fn ($q) => $q->where('ma_nv', '!=', $excludeMaNv))
+            ->whereNotNull('email')
+            ->where('email', '!=', '')
+            ->whereRaw('LOWER(email) = ?', [$normalized])
             ->first();
     }
 

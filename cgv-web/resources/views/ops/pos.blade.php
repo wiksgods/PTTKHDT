@@ -13,7 +13,7 @@
     ])->values();
     $posCombosJson = $combos->take(2)->mapWithKeys(fn ($c) => [
         $c->ma_combo => [
-            'qty' => $c->ma_combo === 'CB01' ? 1 : 0,
+            'qty' => 0,
             'price' => (int) $c->don_gia,
             'name' => $c->ten_combo,
         ],
@@ -94,7 +94,7 @@
     @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-[1.55fr_0.95fr] gap-5 items-start">
-        <div class="space-y-4">
+        <div class="space-y-4 min-w-0">
             {{-- Showtime Selector Cards --}}
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 @forelse ($featuredShowtimes as $st)
@@ -177,7 +177,7 @@
                                     <button type="button" data-pos-combo-btn="-1" data-id="{{ $combo->ma_combo }}" data-price="{{ $combo->don_gia }}" data-name="{{ $combo->ten_combo }}" class="p-1 text-slate-500 hover:text-[#141620] cursor-pointer">
                                         <x-icon name="minus" class="size-3" />
                                     </button>
-                                    <span id="pos-cqty-{{ $combo->ma_combo }}" class="text-xs font-bold w-3 text-center">{{ $combo->ma_combo === 'CB01' ? 1 : 0 }}</span>
+                                    <span id="pos-cqty-{{ $combo->ma_combo }}" class="text-xs font-bold w-3 text-center">0</span>
                                     <button type="button" data-pos-combo-btn="1" data-id="{{ $combo->ma_combo }}" data-price="{{ $combo->don_gia }}" data-name="{{ $combo->ten_combo }}" class="p-1 text-slate-500 hover:text-[#141620] cursor-pointer">
                                         <x-icon name="plus" class="size-3" />
                                     </button>
@@ -200,7 +200,7 @@
             <input type="hidden" name="seats" id="pos-seats-hidden" value="" />
             <div id="pos-combo-hidden-inputs">
                 @foreach ($combos as $combo)
-                    <input type="hidden" name="combo_quantities[{{ $combo->ma_combo }}]" id="pos-hidden-{{ $combo->ma_combo }}" value="{{ $combo->ma_combo === 'CB01' ? 1 : 0 }}" />
+                    <input type="hidden" name="combo_quantities[{{ $combo->ma_combo }}]" id="pos-hidden-{{ $combo->ma_combo }}" value="0" />
                 @endforeach
             </div>
 
@@ -233,12 +233,7 @@
                         <span class="font-semibold tabular-nums">{{ ($posCinemaSurcharge > 0 ? '+' : '').\App\Support\CgvFormat::vnd($posCinemaSurcharge) }}/vé</span>
                     </div>
                 @endif
-                <div id="pos-combo-summary-list" class="space-y-1">
-                    <div class="flex justify-between">
-                        <span class="text-slate-500">1 × My Combo</span>
-                        <span class="font-semibold text-[#141620]">89.000 đ</span>
-                    </div>
-                </div>
+                <div id="pos-combo-summary-list" class="space-y-1"></div>
             </div>
 
             <div class="space-y-1.5">
@@ -268,17 +263,17 @@
 
             <div class="border-t border-black/[0.05] pt-3.5 flex items-baseline justify-between">
                 <span class="text-xs font-semibold text-slate-500">Tổng phải thu</span>
-                <span id="pos-grand-total" class="text-2xl font-extrabold tracking-tight text-[#141620] tabular-nums">89.000 đ</span>
+                <span id="pos-grand-total" class="text-2xl font-extrabold tracking-tight text-[#141620] tabular-nums">0 đ</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div class="space-y-1">
                     <span class="text-[10px] font-medium text-slate-500">Khách đưa</span>
-                    <input id="pos-cash-received" type="number" value="500000" class="w-full h-9 px-3 bg-[#F3F5F9] rounded-lg text-xs font-semibold outline-none" />
+                    <input id="pos-cash-received" type="number" value="" placeholder="0" class="w-full h-9 px-3 bg-[#F3F5F9] rounded-lg text-xs font-semibold outline-none" />
                 </div>
                 <div class="space-y-1">
                     <span class="text-[10px] font-medium text-slate-500">Tiền thối lại</span>
-                    <div id="pos-change-amount" class="h-9 rounded-lg bg-[#F3F5F9] px-3 flex items-center text-xs font-bold text-[#141620]">411.000 đ</div>
+                    <div id="pos-change-amount" class="h-9 rounded-lg bg-[#F3F5F9] px-3 flex items-center text-xs font-bold text-[#141620]">0 đ</div>
                 </div>
             </div>
 
@@ -453,29 +448,31 @@
         }
     });
 
-    window.cgvBindPayosWorkspace({
-        prefix: 'pos',
-        selectId: 'pos-payment-method',
-        createUrl: @json(route('payos.create')),
-        statusUrlTemplate: @json(route('payos.status', ['orderCode' => '__ORDER__'])),
-        waitingHint: 'Đang chờ khách quét mã VietQR... Hệ thống tự xuất vé khi nhận tiền.',
-        onPaidMessage: 'Đã nhận chuyển khoản payOS tại quầy! Đang cập nhật ghế...',
-        buildPayload: () => {
-            if (posSeats.length === 0) {
-                window.cgvToast('Vui lòng chọn ít nhất 1 ghế trước khi tạo mã VietQR.', 'warning');
-                return null;
-            }
-            return {
-                flow: 'pos',
-                ma_suat: @json($activeShowtime->ma_suat),
-                seats: posSeats,
-                combo_quantities: Object.fromEntries(Object.entries(posCombos).map(([k, v]) => [k, v.qty])),
-                voucher_code: document.getElementById('pos-voucher-input')?.value || '',
-                member_phone: document.getElementById('pos-member-phone')?.value || '',
-                payment_method: 'QR / Ví điện tử',
-            };
-        },
+    document.addEventListener('DOMContentLoaded', () => {
+        window.cgvBindPayosWorkspace({
+            prefix: 'pos',
+            selectId: 'pos-payment-method',
+            createUrl: @json(route('payos.create')),
+            statusUrlTemplate: @json(route('payos.status', ['orderCode' => '__ORDER__'])),
+            waitingHint: 'Đang tự động kiểm tra chuyển khoản VietQR mỗi 4 giây... Hệ thống tự xuất vé ngay khi nhận tiền.',
+            onPaidMessage: 'Đã nhận chuyển khoản payOS tại quầy! Đang cập nhật ghế...',
+            buildPayload: () => {
+                if (posSeats.length === 0) {
+                    window.cgvToast('Vui lòng chọn ít nhất 1 ghế trước khi tạo mã VietQR.', 'warning');
+                    return null;
+                }
+                return {
+                    flow: 'pos',
+                    ma_suat: @json($activeShowtime->ma_suat),
+                    seats: posSeats,
+                    combo_quantities: Object.fromEntries(Object.entries(posCombos).map(([k, v]) => [k, v.qty])),
+                    voucher_code: document.getElementById('pos-voucher-input')?.value || '',
+                    member_phone: document.getElementById('pos-member-phone')?.value || '',
+                    payment_method: 'QR / Ví điện tử',
+                };
+            },
+        });
+        recalcPos();
     });
-    recalcPos();
 </script>
 @endpush

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Vé cho từng cặp (Suất chiếu, Ghế).
@@ -52,5 +53,10 @@ class Ve extends Model
     public function donHang(): BelongsTo
     {
         return $this->belongsTo(DonHang::class, 'ma_don', 'ma_don');
+    }
+
+    public function giaoDichChiTiets(): HasMany
+    {
+        return $this->hasMany(GiaoDich::class, 'ma_ve', 'ma_ve');
     }
 }

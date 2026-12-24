@@ -62,6 +62,39 @@ class Sprint2MovieDiscoveryTest extends TestCase
         $this->assertStringContainsString('format=IMAX', $detailHtml);
     }
 
+    public function test_ph02_multi_filter_formats_genres_ages_and_active_chips(): void
+    {
+        // Chọn đồng thời nhiều định dạng (3D + 4DX), nhiều thể loại (Hành động + Hoạt hình) và nhiều độ tuổi (P + T16)
+        $resp = $this->get('/?format=3D,4DX&genre='.urlencode('Hành động,Hoạt hình').'&age=P,T16')
+            ->assertStatus(200);
+
+        $resp->assertSee('Lật Mặt 8');
+        $resp->assertSee('Kung Fu Panda 4');
+        $resp->assertDontSee('Dune: Phần Hai');
+
+        $resp->assertSee('Đang lọc (6):');
+        $resp->assertSee('Định dạng: 3D');
+        $resp->assertSee('Định dạng: 4DX');
+        $resp->assertSee('Thể loại: Hành động');
+        $resp->assertSee('Thể loại: Hoạt hình');
+        $resp->assertSee('Độ tuổi: P');
+        $resp->assertSee('Độ tuổi: T16');
+        $resp->assertSee('Áp dụng bộ lọc (6)');
+        $resp->assertSee('id="explore-filter-apply"', false);
+
+        // Hỗ trợ cả tham số dạng mảng GET ?format[]=...&genre[]=...
+        $arrayResp = $this->get('/?format[]=IMAX&format[]=4DX&genre[]='.urlencode('Khoa học viễn tưởng'))
+            ->assertStatus(200);
+        $arrayResp->assertSee('Dune: Phần Hai');
+        $arrayResp->assertDontSee('Kung Fu Panda 4');
+        $arrayResp->assertSee('Đang lọc (3):');
+
+        // Quay lại từ Chi tiết phim giữ nguyên chuỗi đa bộ lọc
+        $detailHtml = $this->get('/movie/PH03')->assertStatus(200)->getContent();
+        $this->assertStringContainsString('IMAX', $detailHtml);
+        $this->assertStringContainsString('4DX', $detailHtml);
+    }
+
     public function test_ph03_movie_detail_metadata_trailer_playback_and_hide_when_missing(): void
     {
         // Cố định khung giờ ban ngày để tránh suất tối hôm nay đã qua giờ khi chạy test vào buổi tối

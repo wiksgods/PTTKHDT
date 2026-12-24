@@ -131,7 +131,7 @@ class PayosController extends Controller
             $draft = session('booking_draft', [
                 'showtimeId' => (string) $request->input('showtime_id', 'SC-101'),
                 'selectedSeats' => [],
-                'comboQuantities' => ['CB01' => 1, 'CB02' => 0],
+                'comboQuantities' => [],
                 'voucherCode' => '',
                 'redeemPoints' => false,
                 'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
@@ -213,6 +213,23 @@ class PayosController extends Controller
                 session()->forget('payos_pending_order');
             }
 
+            if ($existing->needsRefund() || $existing->trang_thai_cong === 'AUTO_REFUNDED') {
+                $msg = $existing->isFullyRefunded()
+                    ? 'Thanh toán đến sau khi hết hạn giữ ghế. Hệ thống đã tự động hoàn tiền cho đơn '.$existing->ma_don.'.'
+                    : 'Thanh toán đến sau khi hết hạn giữ ghế (ghế đã bị hủy). Đơn '.$existing->ma_don.' đã được ghi nhận Cần hoàn tiền.';
+                session()->flash('toast_warning', $msg);
+
+                return response()->json([
+                    'ok' => true,
+                    'paid' => true,
+                    'latePayment' => true,
+                    'status' => $existing->isFullyRefunded() ? 'AUTO_REFUNDED' : 'LATE_PAID_NEED_REFUND',
+                    'orderId' => $existing->ma_don,
+                    'message' => $msg,
+                    'redirectUrl' => route('gateway.result', $existing->ma_don),
+                ]);
+            }
+
             session()->flash('toast_success', 'Thanh toán VietQR payOS thành công! Mã đơn '.$existing->ma_don.'.');
             if ($flow === 'concessions') {
                 session()->flash('last_fb_order', $existing->ma_don);
@@ -244,7 +261,25 @@ class PayosController extends Controller
             try {
                 $context = $this->payosService->getPendingContext($orderCode);
                 $flow = $context['flow'] ?? 'booking';
-                $don = $this->payosService->finalizePaidOrder($orderCode);
+                $meta = $this->payosService->extractPaymentMeta($res['data'] ?? []);
+                $don = $this->payosService->finalizePaidOrder($orderCode, $meta);
+
+                if ($don && ($don->needsRefund() || $don->trang_thai_cong === 'AUTO_REFUNDED')) {
+                    $msg = $don->isFullyRefunded()
+                        ? 'Thanh toán đến sau khi hết hạn giữ ghế. Hệ thống đã tự động hoàn tiền cho đơn '.$don->ma_don.'.'
+                        : 'Thanh toán đến sau khi hết hạn giữ ghế (ghế đã bị hủy). Đơn '.$don->ma_don.' đã được chuyển sang Cần hoàn tiền.';
+                    session()->flash('toast_warning', $msg);
+
+                    return response()->json([
+                        'ok' => true,
+                        'paid' => true,
+                        'latePayment' => true,
+                        'status' => $don->isFullyRefunded() ? 'AUTO_REFUNDED' : 'LATE_PAID_NEED_REFUND',
+                        'orderId' => $don->ma_don,
+                        'message' => $msg,
+                        'redirectUrl' => route('gateway.result', $don->ma_don),
+                    ]);
+                }
 
                 if ($don) {
                     session()->flash('toast_success', 'Thanh toán VietQR payOS thành công! Mã đơn '.$don->ma_don.'.');
@@ -308,12 +343,21 @@ class PayosController extends Controller
 
         if (($res['ok'] ?? false) && $status === 'PAID') {
             try {
-                $don = $this->payosService->finalizePaidOrder($orderCode);
+                $meta = $this->payosService->extractPaymentMeta($res['data'] ?? []);
+                $don = $this->payosService->finalizePaidOrder($orderCode, $meta);
                 if ($flow === 'booking') {
                     session()->forget(['booking_draft', 'active_hold_order_id']);
                 }
                 if ((string) session('payos_pending_order.orderCode') === (string) $orderCode) {
                     session()->forget('payos_pending_order');
+                }
+                if ($don && ($don->needsRefund() || $don->trang_thai_cong === 'AUTO_REFUNDED')) {
+                    $msg = $don->isFullyRefunded()
+                        ? 'Thanh toán đến sau khi quá hạn giữ ghế. Hệ thống đã tự động hoàn tiền cho đơn '.$don->ma_don.'.'
+                        : 'Thanh toán đến sau khi quá hạn giữ ghế — đơn '.$don->ma_don.' đã được chuyển sang trạng thái Cần hoàn tiền.';
+
+                    return redirect()->route('gateway.result', $don->ma_don)
+                        ->with('toast_warning', $msg);
                 }
                 $url = $this->redirectUrlForFlow($flow, $don?->ma_don, $don?->ma_suat);
 
@@ -372,10 +416,8 @@ class PayosController extends Controller
         $code = (string) ($payload['code'] ?? '');
         if ($orderCode && ($code === '00' || ! empty($payload['success']))) {
             $orderCodeStr = (string) $orderCode;
-            $hasExisting = (bool) $this->orderRepo->findOrderByPaymentReference('PAYOS-'.$orderCodeStr);
-            $hasPending = $this->payosService->getPendingContext($orderCodeStr) !== null;
 
-            if (! $hasExisting && ! $hasPending) {
+            if (! $this->payosService->hasTrackedOrder($orderCodeStr)) {
                 return response()->json([
                     'success' => true,
                     'error' => 0,
@@ -385,12 +427,18 @@ class PayosController extends Controller
             }
 
             try {
-                $don = $this->payosService->finalizePaidOrder($orderCodeStr);
+                $meta = $this->payosService->extractPaymentMeta($payload);
+                $don = $this->payosService->finalizePaidOrder($orderCodeStr, $meta);
+                $isLate = $don && ($don->needsRefund() || $don->trang_thai_cong === 'AUTO_REFUNDED');
 
                 return response()->json([
                     'success' => true,
                     'error' => 0,
-                    'message' => 'Webhook processed',
+                    'latePayment' => $isLate,
+                    'orderStatus' => $don?->trang_thai,
+                    'message' => $isLate
+                        ? 'Webhook processed (late payment flagged for refund)'
+                        : 'Webhook processed',
                     'orderId' => $don?->ma_don,
                 ]);
             } catch (Throwable $e) {

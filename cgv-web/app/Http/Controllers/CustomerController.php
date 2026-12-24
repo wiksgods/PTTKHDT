@@ -9,6 +9,7 @@ use App\Models\RapChieu;
 use App\Models\SuatChieu;
 use App\Models\ThamSo;
 use App\Models\Ve;
+use App\Models\Voucher;
 use App\Repositories\BangGiaKhuyenMaiRepository;
 use App\Repositories\DonHangVeRepository;
 use App\Repositories\KhachHangRepository;
@@ -18,6 +19,7 @@ use App\Services\AuthService;
 use App\Services\BookingService;
 use App\Services\CinemaAdminService;
 use App\Services\PayosService;
+use App\Support\CgvFormat;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -44,6 +46,18 @@ class CustomerController extends Controller
         private AuthService $authService,
     ) {}
 
+    private function defaultBookingDraft(string $showtimeId): array
+    {
+        return [
+            'showtimeId' => $showtimeId,
+            'selectedSeats' => [],
+            'comboQuantities' => [],
+            'voucherCode' => '',
+            'redeemPoints' => false,
+            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
+        ];
+    }
+
     public function explore(Request $request): View
     {
         if ($request->filled('cinema')) {
@@ -57,8 +71,12 @@ class CustomerController extends Controller
         $tab = $request->input('tab', 'showing');
         $statusFilter = $tab === 'upcoming' ? 'Sắp chiếu' : 'Đang chiếu';
         $search = trim((string) $request->input('q', ''));
-        $formatFilter = (string) $request->input('format', 'ALL');
-        $genreFilter = (string) $request->input('genre', 'ALL');
+        $selectedFormats = $this->parseMultiFilter($request->input('format', 'ALL'));
+        $selectedGenres = $this->parseMultiFilter($request->input('genre', 'ALL'));
+        $selectedAges = array_values(array_unique(array_map('strtoupper', $this->parseMultiFilter($request->input('age', 'ALL')))));
+        $formatFilter = ! empty($selectedFormats) ? implode(',', $selectedFormats) : 'ALL';
+        $genreFilter = ! empty($selectedGenres) ? implode(',', $selectedGenres) : 'ALL';
+        $ageFilter = ! empty($selectedAges) ? implode(',', $selectedAges) : 'ALL';
         $selectedDateRaw = (string) $request->input('date', $defaultDate);
         $selectedDate = $this->showtimeRepo->normalizeDateYmd($selectedDateRaw) ?? $defaultDate;
 
@@ -67,6 +85,7 @@ class CustomerController extends Controller
             'q' => $search,
             'format' => $formatFilter,
             'genre' => $genreFilter,
+            'age' => $ageFilter,
             'date' => $selectedDate,
             'cinema' => $selectedCinema,
         ]]);
@@ -89,7 +108,7 @@ class CustomerController extends Controller
         }
         $heroMovies = $heroPool->take($maxHeroSlides)->values();
 
-        $filteredMovies = $allMovies->filter(function ($m) use ($statusFilter, $search, $formatFilter, $genreFilter) {
+        $filteredMovies = $allMovies->filter(function ($m) use ($statusFilter, $search, $selectedFormats, $selectedGenres, $selectedAges) {
             if ($m->trang_thai !== $statusFilter) {
                 return false;
             }
@@ -100,14 +119,29 @@ class CustomerController extends Controller
                     return false;
                 }
             }
-            if ($formatFilter !== 'ALL') {
-                $fmts = implode(' ', $m->dinh_dang_ho_tro ?? []);
-                if (! str_contains($fmts, $formatFilter)) {
+            if (! empty($selectedFormats)) {
+                $fmts = mb_strtolower(implode(' ', $m->dinh_dang_ho_tro ?? []));
+                $matchedFormat = collect($selectedFormats)->contains(
+                    fn (string $fmt) => str_contains($fmts, mb_strtolower($fmt))
+                );
+                if (! $matchedFormat) {
                     return false;
                 }
             }
-            if ($genreFilter !== 'ALL' && ! str_contains(mb_strtolower($m->the_loai), mb_strtolower($genreFilter))) {
-                return false;
+            if (! empty($selectedGenres)) {
+                $genresLower = mb_strtolower((string) $m->the_loai);
+                $matchedGenre = collect($selectedGenres)->contains(
+                    fn (string $g) => str_contains($genresLower, mb_strtolower($g))
+                );
+                if (! $matchedGenre) {
+                    return false;
+                }
+            }
+            if (! empty($selectedAges)) {
+                $movieAge = strtoupper(trim((string) $m->nhan_do_tuoi));
+                if (! in_array($movieAge, $selectedAges, true)) {
+                    return false;
+                }
             }
 
             return true;
@@ -139,6 +173,25 @@ class CustomerController extends Controller
             ->merge(['Tâm lý', 'Hoạt hình', 'Khoa học viễn tưởng'])
             ->unique()
             ->values();
+        $dynamicAges = collect(['P', 'K', 'T13', 'T16', 'T18'])
+            ->merge(
+                $allMovies->where('trang_thai', '!=', 'Ngừng chiếu')
+                    ->pluck('nhan_do_tuoi')
+                    ->filter()
+                    ->map(fn (string $a) => strtoupper(trim($a)))
+            )
+            ->unique()
+            ->values();
+
+        $activeFilterChips = $this->buildExploreFilterChips(
+            $tab,
+            $selectedCinema,
+            $selectedDate,
+            $search,
+            $selectedFormats,
+            $selectedGenres,
+            $selectedAges
+        );
 
         return view('customer.explore', [
             'heroMovies' => $heroMovies,
@@ -149,14 +202,103 @@ class CustomerController extends Controller
             'bookableByMovie' => $bookableByMovie,
             'dateOptions' => $dateOptions,
             'dynamicGenres' => $dynamicGenres,
+            'dynamicAges' => $dynamicAges,
             'tab' => $tab,
             'search' => $search,
             'formatFilter' => $formatFilter,
             'genreFilter' => $genreFilter,
+            'ageFilter' => $ageFilter,
+            'selectedFormats' => $selectedFormats,
+            'selectedGenres' => $selectedGenres,
+            'selectedAges' => $selectedAges,
+            'activeFilterChips' => $activeFilterChips,
             'selectedDate' => $selectedDate,
             'selectedCinema' => $selectedCinema,
             'navActive' => 'explore',
         ]);
+    }
+
+    /**
+     * Chuẩn hóa tham số đa bộ lọc (hỗ trợ cả chuỗi phân tách dấu phẩy lẫn mảng ?key[]=...).
+     *
+     * @return array<int, string>
+     */
+    private function parseMultiFilter(mixed $raw): array
+    {
+        $items = is_array($raw) ? $raw : explode(',', (string) $raw);
+
+        return collect($items)
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn (string $v) => $v !== '' && strtoupper($v) !== 'ALL')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Tạo danh sách chip bộ lọc đang áp dụng để hiển thị & gỡ từng tiêu chí trên trang Khám phá.
+     *
+     * @param  array<int, string>  $selectedFormats
+     * @param  array<int, string>  $selectedGenres
+     * @param  array<int, string>  $selectedAges
+     * @return array<int, array{group: string, value: string, label: string, removeUrl: string}>
+     */
+    private function buildExploreFilterChips(
+        string $tab,
+        string $selectedCinema,
+        string $selectedDate,
+        string $search,
+        array $selectedFormats,
+        array $selectedGenres,
+        array $selectedAges
+    ): array {
+        $baseQuery = array_filter([
+            'tab' => $tab,
+            'cinema' => $selectedCinema,
+            'date' => $selectedDate,
+            'q' => $search !== '' ? $search : null,
+            'format' => ! empty($selectedFormats) ? implode(',', $selectedFormats) : null,
+            'genre' => ! empty($selectedGenres) ? implode(',', $selectedGenres) : null,
+            'age' => ! empty($selectedAges) ? implode(',', $selectedAges) : null,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        $formatLabels = ['2D' => '2D Phụ đề', '3D' => '3D', 'IMAX' => 'IMAX', '4DX' => '4DX'];
+        $chips = [];
+
+        if ($search !== '') {
+            $q = $baseQuery;
+            unset($q['q']);
+            $chips[] = [
+                'group' => 'search',
+                'value' => $search,
+                'label' => 'Từ khóa: "'.$search.'"',
+                'removeUrl' => route('home', $q),
+            ];
+        }
+
+        $appendGroupChips = function (string $group, string $prefix, array $values, array $labelMap = []) use (&$chips, $baseQuery): void {
+            foreach ($values as $val) {
+                $q = $baseQuery;
+                $remaining = array_values(array_diff($values, [$val]));
+                if (! empty($remaining)) {
+                    $q[$group] = implode(',', $remaining);
+                } else {
+                    unset($q[$group]);
+                }
+                $chips[] = [
+                    'group' => $group,
+                    'value' => $val,
+                    'label' => $prefix.': '.($labelMap[$val] ?? $val),
+                    'removeUrl' => route('home', $q),
+                ];
+            }
+        };
+
+        $appendGroupChips('format', 'Định dạng', $selectedFormats, $formatLabels);
+        $appendGroupChips('genre', 'Thể loại', $selectedGenres);
+        $appendGroupChips('age', 'Độ tuổi', $selectedAges);
+
+        return $chips;
     }
 
     public function schedule(Request $request): View
@@ -508,14 +650,7 @@ class CustomerController extends Controller
             'Sweetbox' => $this->pricingRepo->resolveSeatPriceForShowtime('Sweetbox', $showtime),
         ];
 
-        $draft = session('booking_draft', [
-            'showtimeId' => $showtime->ma_suat,
-            'selectedSeats' => [],
-            'comboQuantities' => ['CB01' => 1, 'CB02' => 0],
-            'voucherCode' => 'CGV-GOLD-50K',
-            'redeemPoints' => false,
-            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
-        ]);
+        $draft = session('booking_draft') ?: $this->defaultBookingDraft($showtime->ma_suat);
 
         if ($holdExpiredNotice) {
             $draft['selectedSeats'] = [];
@@ -533,26 +668,24 @@ class CustomerController extends Controller
                 fn (string $c) => ($seatInventory[$c]['status'] ?? '') === 'Trống'
             ));
             session(['booking_draft' => $draft]);
-        } elseif ((($draft['showtimeId'] ?? '') !== $showtime->ma_suat || empty($draft['selectedSeats'])) && ! session('conflict_seats')) {
-            $defaults = [];
-            foreach (['D4', 'D5', 'D6', 'D7', 'C7', 'C8', 'A1', 'A2'] as $cand) {
-                if (($seatInventory[$cand]['status'] ?? '') === 'Trống') {
-                    $defaults[] = $cand;
-                    if (count($defaults) >= 2) {
-                        break;
-                    }
-                }
-            }
-            $draft['showtimeId'] = $showtime->ma_suat;
-            $draft['selectedSeats'] = $defaults;
-            unset($draft['holdOrderId']);
-            session(['booking_draft' => $draft]);
-        } else {
+        } elseif (session('conflict_seats')) {
             // Loại bỏ các ghế không còn khả dụng khỏi draft để người dùng chọn lại ngay
+            $draft['showtimeId'] = $showtime->ma_suat;
             $draft['selectedSeats'] = array_values(array_filter(
-                $draft['selectedSeats'],
+                $draft['selectedSeats'] ?? [],
                 fn (string $c) => ($seatInventory[$c]['status'] ?? '') === 'Trống'
             ));
+            session(['booking_draft' => $draft]);
+        } else {
+            // Mới vào phần chọn ghế (chưa giữ đơn): không tự chọn sẵn ghế, combo hay mã giảm giá
+            $draft = $this->defaultBookingDraft($showtime->ma_suat);
+            $promoVoucher = strtoupper(trim((string) session()->pull('applied_promo_voucher', '')));
+            if ($promoVoucher !== '') {
+                $vObj = $this->pricingRepo->findVoucher($promoVoucher);
+                if ($vObj && $vObj->checkEligibility($customer)['ok']) {
+                    $draft['voucherCode'] = $vObj->ma_voucher;
+                }
+            }
             session(['booking_draft' => $draft]);
         }
 
@@ -575,6 +708,7 @@ class CustomerController extends Controller
             'showtime' => $showtime,
             'combos' => $combos,
             'vouchers' => $vouchers,
+            'savedVouchers' => $this->pricingRepo->savedVouchersForCustomer($customer),
             'seatInventory' => $seatInventory,
             'seatTierPrices' => $seatTierPrices,
             'draft' => $draft,
@@ -597,14 +731,7 @@ class CustomerController extends Controller
 
     public function saveDraft(Request $request): JsonResponse|RedirectResponse
     {
-        $draft = session('booking_draft', [
-            'showtimeId' => 'SC-101',
-            'selectedSeats' => [],
-            'comboQuantities' => ['CB01' => 1, 'CB02' => 0],
-            'voucherCode' => 'CGV-GOLD-50K',
-            'redeemPoints' => false,
-            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
-        ]);
+        $draft = session('booking_draft') ?: $this->defaultBookingDraft((string) $request->input('showtime_id', 'SC-101'));
 
         if ($request->filled('showtime_id')) {
             $draft['showtimeId'] = $request->input('showtime_id');
@@ -735,6 +862,21 @@ class CustomerController extends Controller
             ]);
         }
 
+        if ($request->boolean('from_promotions') && ($draft['voucherCode'] ?? '') !== '') {
+            $customer = $this->customerRepo->findCustomerWithCard(session('auth_customer_id'));
+            $vObj = $this->pricingRepo->findVoucher((string) $draft['voucherCode']);
+            if ($vObj) {
+                $elig = $vObj->checkEligibility($customer);
+                if (! $elig['ok']) {
+                    $draft['voucherCode'] = '';
+                    session(['booking_draft' => $draft]);
+
+                    return back()->with('toast_error', $elig['message']);
+                }
+                session()->flash('applied_promo_voucher', $vObj->ma_voucher);
+            }
+        }
+
         return redirect()->route('booking.seats', $draft['showtimeId']);
     }
 
@@ -743,14 +885,7 @@ class CustomerController extends Controller
      */
     public function holdSeats(Request $request, string $showtimeId): JsonResponse|RedirectResponse
     {
-        $draft = session('booking_draft', [
-            'showtimeId' => $showtimeId,
-            'selectedSeats' => [],
-            'comboQuantities' => ['CB01' => 1, 'CB02' => 0],
-            'voucherCode' => '',
-            'redeemPoints' => false,
-            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
-        ]);
+        $draft = session('booking_draft') ?: $this->defaultBookingDraft($showtimeId);
 
         $seats = $request->has('seats')
             ? (is_array($request->input('seats'))
@@ -909,14 +1044,7 @@ class CustomerController extends Controller
             $this->holdToken()
         );
 
-        $draft = session('booking_draft', [
-            'showtimeId' => $showtime->ma_suat,
-            'selectedSeats' => [],
-            'comboQuantities' => ['CB01' => 1, 'CB02' => 0],
-            'voucherCode' => 'CGV-GOLD-50K',
-            'redeemPoints' => false,
-            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
-        ]);
+        $draft = session('booking_draft') ?: $this->defaultBookingDraft($showtime->ma_suat);
 
         if ($activeHold) {
             $heldSeats = Ve::with('ghe')
@@ -1010,6 +1138,7 @@ class CustomerController extends Controller
             'remainingSeconds' => $remainingSeconds,
             'combos' => $combos,
             'vouchers' => $vouchers,
+            'savedVouchers' => $this->pricingRepo->savedVouchersForCustomer($customer),
             'draft' => $draft,
             'summary' => $summary,
             'payos' => $payos,
@@ -1023,14 +1152,7 @@ class CustomerController extends Controller
             return back()->with('toast_error', 'Đặt vé trực tuyến đang tạm bảo trì theo cấu hình quản trị. Vui lòng đặt vé trực tiếp tại quầy rạp.');
         }
 
-        $draft = session('booking_draft', [
-            'showtimeId' => $showtimeId,
-            'selectedSeats' => ['D4', 'D5'],
-            'comboQuantities' => ['CB01' => 1],
-            'voucherCode' => '',
-            'redeemPoints' => false,
-            'paymentMethod' => 'VietQR / Ngân hàng (payOS)',
-        ]);
+        $draft = session('booking_draft') ?: $this->defaultBookingDraft($showtimeId);
 
         try {
             $payosOrderCode = trim((string) $request->input('payos_order_code', ''));
@@ -1038,6 +1160,13 @@ class CustomerController extends Controller
                 $existing = $this->orderRepo->findOrderByPaymentReference('PAYOS-'.$payosOrderCode);
                 if ($existing) {
                     session()->forget(['booking_draft', 'active_hold_order_id', 'payos_pending_order']);
+
+                    if ($existing->needsRefund() || $existing->trang_thai_cong === 'AUTO_REFUNDED') {
+                        return redirect()->route('gateway.result', $existing->ma_don)
+                            ->with('toast_warning', $existing->isFullyRefunded()
+                                ? 'Thanh toán đến sau khi hết hạn giữ ghế. Hệ thống đã tự động hoàn tiền cho đơn '.$existing->ma_don.'.'
+                                : 'Thanh toán đến sau khi hết hạn giữ ghế — đơn '.$existing->ma_don.' đã được ghi nhận Cần hoàn tiền.');
+                    }
 
                     return redirect()->route('tickets.index', ['ticket' => $existing->ma_don])
                         ->with('toast_success', 'Thanh toán thành công! Đã xuất vé QR '.$existing->ma_ve_hien_thi.'.')
@@ -1051,8 +1180,16 @@ class CustomerController extends Controller
 
                 $status = strtoupper((string) ($statusRes['data']['status'] ?? 'PENDING'));
                 if ($status === 'PAID') {
-                    $don = $this->payosService->finalizePaidOrder($payosOrderCode);
+                    $meta = $this->payosService->extractPaymentMeta($statusRes['data'] ?? []);
+                    $don = $this->payosService->finalizePaidOrder($payosOrderCode, $meta);
                     session()->forget(['booking_draft', 'active_hold_order_id', 'payos_pending_order']);
+
+                    if ($don && ($don->needsRefund() || $don->trang_thai_cong === 'AUTO_REFUNDED')) {
+                        return redirect()->route('gateway.result', $don->ma_don)
+                            ->with('toast_warning', $don->isFullyRefunded()
+                                ? 'Thanh toán đến sau khi quá hạn giữ ghế. Hệ thống đã tự động hoàn tiền cho đơn '.$don->ma_don.'.'
+                                : 'Thanh toán đến sau khi quá hạn giữ ghế — đơn '.$don->ma_don.' đã được ghi nhận Cần hoàn tiền.');
+                    }
 
                     return redirect()->route('tickets.index', ['ticket' => $don?->ma_don])
                         ->with('toast_success', 'Thanh toán VietQR payOS thành công! Đã xuất vé QR '.$don?->ma_ve_hien_thi.'.')
@@ -1150,8 +1287,8 @@ class CustomerController extends Controller
         $tickets = $this->orderRepo->ordersForMemberOrAll($customer->ma_kh, $query, $status);
         $paymentTransactions = $this->orderRepo->paymentHistoryForCustomer($customer->ma_kh, $query);
         $activeTicket = ($selectedId !== '' ? $tickets->firstWhere('ma_don', $selectedId) : null) ?? $tickets->first();
-        $upcomingTickets = $tickets->filter(fn ($t) => in_array($t->display_status, ['Sắp chiếu', 'Chờ thanh toán', 'Chờ xác nhận cổng'], true))->values();
-        $historyTickets = $tickets->filter(fn ($t) => in_array($t->display_status, ['Đã sử dụng', 'Đã hủy', 'Đã hoàn vé', 'Hết hạn'], true))->values();
+        $upcomingTickets = $tickets->filter(fn ($t) => in_array($t->display_status, ['Sắp chiếu', 'Hoàn tiền một phần', 'Chờ thanh toán', 'Chờ xác nhận cổng', 'Cần hoàn tiền'], true))->values();
+        $historyTickets = $tickets->filter(fn ($t) => in_array($t->display_status, ['Đã sử dụng', 'Hoàn tiền', 'Đã hoàn vé', 'Đã hủy', 'Hết hạn'], true))->values();
         $selectedQr = trim((string) $request->input('qr', ''));
         $supportReasons = [
             'Hủy vé và hoàn tiền trước giờ chiếu',
@@ -1186,7 +1323,7 @@ class CustomerController extends Controller
         if ($order->ma_kh !== $customerId) {
             abort(403, 'Bạn không có quyền gửi lại email cho đơn hàng khác.');
         }
-        if ($order->trang_thai !== 'Đã thanh toán') {
+        if (! $order->hasActiveTicketsStatus()) {
             return back()->with('toast_error', 'Chỉ gửi lại email xác nhận cho đơn đã thanh toán thành công.');
         }
 
@@ -1258,13 +1395,21 @@ class CustomerController extends Controller
         }
 
         $name = trim((string) $request->input('ho_ten', ''));
-        $phone = trim((string) $request->input('so_dien_thoai', ''));
+        $phoneCheck = CgvFormat::validatePhone($request->input('so_dien_thoai'));
+        if (! $phoneCheck['ok']) {
+            return back()
+                ->with('toast_error', $phoneCheck['message'])
+                ->with('active_modal', 'cgv-member-profile-modal');
+        }
+        $phone = $phoneCheck['value'] ?? '';
         $email = mb_strtolower(trim((string) $request->input('email', '')));
 
         if ($phone !== '' && $phone !== $customer->so_dien_thoai) {
             $dupPhone = \App\Models\KhachHang::where('so_dien_thoai', $phone)->where('ma_kh', '!=', $customerId)->exists();
             if ($dupPhone) {
-                return back()->with('toast_error', 'Số điện thoại này đã được sử dụng cho tài khoản khác.');
+                return back()
+                    ->with('toast_error', 'Số điện thoại này đã được sử dụng cho tài khoản khác.')
+                    ->with('active_modal', 'cgv-member-profile-modal');
             }
         }
 
@@ -1337,12 +1482,18 @@ class CustomerController extends Controller
         $vouchers = $this->pricingRepo->filterVouchers($search, $tierFilter, $typeFilter, true);
         $selectedId = $request->input('voucher');
         $featuredVoucher = $vouchers->firstWhere('ma_voucher', $selectedId) ?? $vouchers->first();
+        $savedVoucherCodes = $this->pricingRepo->savedVoucherCodesForCustomer($customer->ma_kh);
+        $promoShowtimeId = $this->showtimeRepo->allWithRelations()
+            ->first(fn (SuatChieu $st) => $st->isBookable())
+            ?->ma_suat ?? 'SC-101';
 
         return view('customer.promotions', [
             'customer' => $customer,
             'card' => $customer->theHoiVien,
             'vouchers' => $vouchers,
             'featuredVoucher' => $featuredVoucher,
+            'savedVoucherCodes' => $savedVoucherCodes,
+            'promoShowtimeId' => $promoShowtimeId,
             'promoSearch' => $search ?? '',
             'tierFilter' => $tierFilter,
             'typeFilter' => $typeFilter,
@@ -1352,15 +1503,28 @@ class CustomerController extends Controller
 
     public function toggleVoucher(string $voucherId): RedirectResponse
     {
-        $v = $this->pricingRepo->findVoucher($voucherId);
-        if ($v) {
-            $next = ! $v->da_luu;
-            $v->update(['da_luu' => $next]);
-
-            return back()->with('toast_success', $next ? "Đã lưu mã {$v->ma_voucher}" : "Đã bỏ lưu {$v->ma_voucher}");
+        $customer = $this->customerRepo->findCustomerWithCard(session('auth_customer_id'));
+        if (! $customer) {
+            return redirect()->route('auth.login');
         }
 
-        return back();
+        $v = $this->pricingRepo->findVoucher($voucherId);
+        if (! $v) {
+            return back()->with('toast_error', 'Không tìm thấy mã ưu đãi.');
+        }
+
+        $alreadySaved = $this->pricingRepo->isVoucherSavedByCustomer($customer->ma_kh, $v->ma_voucher);
+        if (! $alreadySaved && ($v->trang_thai !== 'Còn hiệu lực' || $v->isExpired())) {
+            return back()->with('toast_error', "Mã {$v->ma_voucher} đã hết hạn hoặc không còn hiệu lực.");
+        }
+        $elig = $v->checkEligibility($customer);
+        if (! $alreadySaved && ! $elig['ok']) {
+            return back()->with('toast_error', $elig['message']);
+        }
+
+        $saved = $this->pricingRepo->toggleSavedVoucherForCustomer($customer->ma_kh, $v->ma_voucher);
+
+        return back()->with('toast_success', $saved ? "Đã lưu mã {$v->ma_voucher} vào ví voucher của bạn." : "Đã bỏ lưu mã {$v->ma_voucher}.");
     }
 
     public function redeemPoints(Request $request): RedirectResponse

@@ -141,6 +141,11 @@ class CinemaAdminService
             $code = 'SC-'.$nextNum;
         }
 
+        $nowVn = Carbon::now('Asia/Ho_Chi_Minh');
+        $resolvedStatus = ($trangThai === 'Mở bán' && SuatChieu::isAutoClosePastEnabled() && $check['start']->lessThanOrEqualTo($nowVn))
+            ? 'Ngừng mở bán'
+            : $trangThai;
+
         return $this->showtimeRepo->createWithTickets([
             'ma_suat' => $code,
             'ma_phim' => $maPhim,
@@ -151,7 +156,7 @@ class CinemaAdminService
             'ket_thuc' => $check['end'],
             'dinh_dang_chieu' => $fmt,
             'gia_co_ban' => $basePrice,
-            'trang_thai' => $trangThai,
+            'trang_thai' => $resolvedStatus,
         ]);
     }
 
@@ -174,6 +179,11 @@ class CinemaAdminService
             ? trim((string) $dinhDangChieu)
             : ($room->dinh_dang_phong === '2D' ? '2D Phụ đề' : $room->dinh_dang_phong);
 
+        $nowVn = Carbon::now('Asia/Ho_Chi_Minh');
+        $resolvedStatus = ($trangThai === 'Mở bán' && SuatChieu::isAutoClosePastEnabled() && $check['start']->lessThanOrEqualTo($nowVn))
+            ? 'Ngừng mở bán'
+            : $trangThai;
+
         return $this->showtimeRepo->updateShowtime($maSuat, [
             'ma_phim' => $maPhim,
             'ma_phong' => $maPhong,
@@ -181,7 +191,7 @@ class CinemaAdminService
             'bat_dau' => $check['start'],
             'ket_thuc' => $check['end'],
             'dinh_dang_chieu' => $fmt,
-            'trang_thai' => $trangThai,
+            'trang_thai' => $resolvedStatus,
         ]);
     }
 
@@ -229,6 +239,7 @@ class CinemaAdminService
                 'ma_voucher' => $code,
                 'tieu_de' => "VOUCHER ĐỔI ĐIỂM {$label}",
                 'badge' => 'ĐỔI ĐIỂM',
+                'hang_yeu_cau' => \App\Models\Voucher::TIER_ALL,
                 'hien_thi_giam' => number_format($discountValue, 0, ',', '.').' đ',
                 'loai_giam' => 'fixed',
                 'gia_tri_giam' => $discountValue,
@@ -239,6 +250,7 @@ class CinemaAdminService
                 'trang_thai' => 'Còn hiệu lực',
                 'da_luu' => true,
             ]);
+            $this->pricingRepo->setSavedVoucherForCustomer($maKh, $code, true);
 
             $this->customerRepo->addPointActivity($card->ma_the, "Đổi voucher {$label}", -$pointsCost, $expiryDate->format('d/m/Y'));
 
@@ -253,10 +265,22 @@ class CinemaAdminService
         $release = CgvFormat::parseDate($input['ngay_khoi_chieu'] ?? null, $existing?->ngay_khoi_chieu?->format('Y-m-d') ?? '2026-12-01')
             ?? '2026-12-01';
 
-        $statusRaw = (string) ($input['trang_thai'] ?? $existing?->trang_thai ?? 'Đang chiếu');
+        $statusRaw = (string) ($input['trang_thai'] ?? $existing?->getRawTrangThai() ?? 'Đang chiếu');
         $status = str_contains($statusRaw, 'Sắp')
             ? 'Sắp chiếu'
             : (str_contains($statusRaw, 'Ngừng') ? 'Ngừng chiếu' : 'Đang chiếu');
+
+        $excludedFromAuto = array_key_exists('loai_bo_tu_phan_loai', $input)
+            ? filter_var($input['loai_bo_tu_phan_loai'], FILTER_VALIDATE_BOOL)
+            : (bool) ($existing?->loai_bo_tu_phan_loai ?? false);
+        if ($status === 'Ngừng chiếu') {
+            $excludedFromAuto = true;
+        }
+        if (Phim::isAutoClassifyEnabled() && ! $excludedFromAuto) {
+            $today = Carbon::today('Asia/Ho_Chi_Minh');
+            $releaseDay = Carbon::parse($release, 'Asia/Ho_Chi_Minh')->startOfDay();
+            $status = $releaseDay->gt($today) ? 'Sắp chiếu' : 'Đang chiếu';
+        }
 
         $trailerUrl = array_key_exists('trailer_url', $input)
             ? (trim((string) ($input['trailer_url'] ?? '')) ?: null)
@@ -314,7 +338,30 @@ class CinemaAdminService
             'trailer_url' => $trailerUrl,
             'hero_media_mode' => $heroMediaMode,
             'trang_thai' => $status,
+            'loai_bo_tu_phan_loai' => $excludedFromAuto,
         ]);
+    }
+
+    public function syncMovieAutoStatuses(): int
+    {
+        $updated = 0;
+        foreach (Phim::orderBy('ma_phim')->get() as $mv) {
+            if ($mv->isExcludedFromAutoClassify()) {
+                continue;
+            }
+            $computed = $mv->computeStatusByReleaseDate();
+            if ($mv->getRawTrangThai() !== $computed) {
+                $mv->update(['trang_thai' => $computed]);
+                $updated++;
+            }
+        }
+
+        return $updated;
+    }
+
+    public function syncPastShowtimeStatuses(): int
+    {
+        return SuatChieu::syncExpiredStatuses();
     }
 
     public function nextCinemaCode(): string
@@ -342,24 +389,55 @@ class CinemaAdminService
     }
 
     /**
-     * Xét nâng hạng thẻ hội viên dựa trên tổng chi tiêu năm và ngưỡng THAM_SO (NGUONG_GOLD / NGUONG_VIP).
+     * Ngưỡng điểm tương ứng cho Gold Member và VIP (suy từ THAM_SO, không ràng buộc điều kiện chi tiêu).
+     *
+     * @return array{goldPoints: int, vipPoints: int, vndPerPoint: int}
+     */
+    public function pointTierThresholds(): array
+    {
+        $vndPerPoint = max(1, ThamSo::intValue('LOYALTY_VND_PER_POINT', 10000));
+        $goldPoints = max(1, (int) ceil(ThamSo::intValue('NGUONG_GOLD', 4000000) / $vndPerPoint));
+        $vipPoints = max($goldPoints + 1, (int) ceil(ThamSo::intValue('NGUONG_VIP', 10000000) / $vndPerPoint));
+
+        return [
+            'goldPoints' => $goldPoints,
+            'vipPoints' => $vipPoints,
+            'vndPerPoint' => $vndPerPoint,
+        ];
+    }
+
+    public function resolveTierByPoints(int $points): string
+    {
+        $t = $this->pointTierThresholds();
+        if ($points >= $t['vipPoints']) {
+            return 'VIP';
+        }
+        if ($points >= $t['goldPoints']) {
+            return 'Gold Member';
+        }
+
+        return 'Member';
+    }
+
+    /**
+     * Xét hạng thẻ hội viên theo điểm tích lũy (không cần điều kiện chi tiêu hay khóa U22).
      *
      * @return array{ok: bool, tier: string, message: string}
      */
-    public function recalculateMemberTier(string $maKh): array
+    public function recalculateMemberTier(string $maKh, ?int $overridePoints = null): array
     {
         $kh = $this->customerRepo->findCustomerWithCard($maKh);
-        $card = $kh->theHoiVien;
+        $card = $kh?->theHoiVien;
         if (! $card) {
             return ['ok' => false, 'tier' => 'Member', 'message' => 'Hội viên chưa có thẻ tích điểm.'];
         }
 
-        $goldMin = ThamSo::intValue('NGUONG_GOLD', 4000000);
+        $points = $overridePoints !== null ? max(0, $overridePoints) : max(0, (int) $card->diem_tich_luy);
         $vipMin = ThamSo::intValue('NGUONG_VIP', 10000000);
-        $spend = (int) $card->tong_chi_tieu_nam;
-        $newTier = $spend >= $vipMin ? 'VIP' : ($spend >= $goldMin ? 'Gold Member' : ($card->hang_the === 'U22' ? 'U22' : 'Member'));
+        $newTier = $this->resolveTierByPoints($points);
 
         $card->update([
+            'diem_tich_luy' => $points,
             'hang_the' => $newTier,
             'nguong_vip' => $vipMin,
         ]);
@@ -367,7 +445,7 @@ class CinemaAdminService
         return [
             'ok' => true,
             'tier' => $newTier,
-            'message' => "Đã xét hạng thẻ {$kh->ho_ten}: {$newTier} (chi tiêu ".CgvFormat::vnd($spend).').',
+            'message' => "Đã xét hạng thẻ {$kh->ho_ten}: {$newTier} (".number_format($points, 0, ',', '.').' điểm).',
         ];
     }
 
@@ -475,9 +553,14 @@ class CinemaAdminService
         $dateTo = $this->showtimeRepo->normalizeDateYmd($filters['date_to'] ?? ($filters['date'] ?? null));
         $pendingQuery = mb_strtolower(trim((string) ($filters['pending_q'] ?? '')));
 
-        $orders = DonHang::with(['suatChieu.phim', 'suatChieu.phongChieu.rapChieu', 'nhanVien.rapChieu', 'ves', 'giaoDichs'])
+        $orders = DonHang::with(['suatChieu.phim', 'suatChieu.phongChieu.rapChieu', 'nhanVien.rapChieu', 'ves', 'giaoDichs', 'giaoDichChiTiets'])
             ->orderByDesc('thoi_gian_tao')
             ->get();
+
+        $orderRepo = app(\App\Repositories\DonHangVeRepository::class);
+        foreach ($orders as $ord) {
+            $ord->setAttribute('display_status', $orderRepo->resolveTicketDisplayStatus($ord));
+        }
 
         $matchesOrder = function (DonHang $don) use ($cinemaFilter, $shiftFilter, $channelFilter, $dateFrom, $dateTo): bool {
             $rapObj = $don->suatChieu?->phongChieu?->rapChieu ?? $don->nhanVien?->rapChieu;
@@ -518,16 +601,28 @@ class CinemaAdminService
         };
 
         $filteredOrders = $orders->filter($matchesOrder)->values();
-        $settledOrders = $filteredOrders->filter(fn (DonHang $d) => in_array($d->trang_thai, ['Đã thanh toán', 'Đã hủy'], true))->values();
+        $settledOrders = $filteredOrders->filter(function (DonHang $d): bool {
+            if (in_array($d->trang_thai, [
+                DonHang::STATUS_PAID,
+                DonHang::STATUS_PARTIAL_REFUND,
+                DonHang::STATUS_REFUNDED,
+                DonHang::STATUS_NEEDS_REFUND,
+            ], true)) {
+                return true;
+            }
+
+            // Legacy Đã hủy chỉ tính vào đối soát nếu thực sự có hoàn tiền (không tính đơn giữ ghế chưa thanh toán bị hủy)
+            return $d->trang_thai === DonHang::STATUS_CANCELLED && (int) $d->so_tien_da_hoan > 0;
+        })->values();
 
         $pendingOrders = $orders->filter(function (DonHang $d) use ($cinemaFilter, $pendingQuery): bool {
-            if (! in_array($d->trang_thai, ['Chờ thanh toán', 'Chờ cổng thanh toán'], true)) {
+            if (! in_array($d->trang_thai, [DonHang::STATUS_PENDING, DonHang::STATUS_PENDING_GATEWAY, DonHang::STATUS_NEEDS_REFUND], true)) {
                 return false;
             }
             $rapObj = $d->suatChieu?->phongChieu?->rapChieu;
             if ($pendingQuery !== '') {
                 $hay = mb_strtolower(
-                    $d->ma_don.' '.($d->ma_tra_cuu_cong ?? '').' '.($d->ten_nguoi_giu ?? '').' '.($d->email_nhan_ve ?? '').' '.($d->ma_ve_hien_thi ?? '')
+                    $d->ma_don.' '.($d->ma_tra_cuu_cong ?? '').' '.($d->ten_nguoi_giu ?? '').' '.($d->email_nhan_ve ?? '').' '.($d->ma_ve_hien_thi ?? '').' '.($d->ma_yeu_cau ?? '')
                 );
                 if (! str_contains($hay, $pendingQuery)) {
                     return false;
@@ -547,6 +642,10 @@ class CinemaAdminService
         $discountTotal = 0;
         $refundTotal = 0;
         $refundCount = 0;
+        $fullRefundCount = 0;
+        $partialRefundCount = 0;
+        $pendingRefundCount = 0;
+        $pendingRefundTotal = 0;
         $onlineRevenue = 0;
         $onlineCount = 0;
         $posRevenue = 0;
@@ -555,33 +654,51 @@ class CinemaAdminService
         $movieTotals = [];
 
         foreach ($settledOrders as $o) {
-            if ($o->trang_thai === 'Đã hủy') {
+            if ($o->needsRefund()) {
+                $pendingRefundCount++;
+                $pendingRefundTotal += (int) ($o->so_tien_can_hoan ?: $o->tong_thanh_toan);
+                continue;
+            }
+
+            if ($o->isFullyRefunded()) {
                 $refundedAmt = (int) ($o->so_tien_da_hoan ?: $o->tong_thanh_toan);
                 $refundTotal += $refundedAmt;
                 $refundCount++;
+                $fullRefundCount++;
                 continue;
             }
 
             $paidAmt = (int) $o->tong_thanh_toan;
+            $partialRefAmt = $o->isPartiallyRefunded() ? (int) $o->so_tien_da_hoan : 0;
+            $effectiveAmt = max(0, $paidAmt - $partialRefAmt);
+
             $grossRevenue += $paidAmt;
             $ticketRevenue += (int) $o->tong_tien_ve;
             $comboRevenue += (int) $o->tong_tien_combo;
             $discountTotal += (int) $o->tien_giam_gia;
 
-            $seatCount = $o->ves->whereIn('trang_thai', ['Đã bán', 'Đã sử dụng'])->count()
-                ?: ($o->ghe_tom_tat ? count(array_filter(explode(',', (string) $o->ghe_tom_tat))) : 0);
+            if ($partialRefAmt > 0) {
+                $refundTotal += $partialRefAmt;
+                $refundCount++;
+                $partialRefundCount++;
+            }
+
+            $activeSeats = $o->ves->whereIn('trang_thai', ['Đã bán', 'Đã sử dụng'])->count();
+            $seatCount = $activeSeats > 0
+                ? $activeSeats
+                : ($o->ghe_tom_tat ? max(0, count(array_filter(explode(',', (string) $o->ghe_tom_tat))) - (int) $o->so_ve_da_hoan) : 0);
             $ticketsSold += $seatCount;
 
             if ($o->kenh_ban === 'Quầy') {
-                $posRevenue += $paidAmt;
+                $posRevenue += $effectiveAmt;
                 $posCount++;
             } else {
-                $onlineRevenue += $paidAmt;
+                $onlineRevenue += $effectiveAmt;
                 $onlineCount++;
             }
 
             $mvName = $o->suatChieu?->phim?->ten_phim ?? ($o->tong_tien_ve > 0 ? 'Vé lẻ' : 'Bắp nước F&B');
-            $movieTotals[$mvName] = ($movieTotals[$mvName] ?? 0) + $paidAmt;
+            $movieTotals[$mvName] = ($movieTotals[$mvName] ?? 0) + $effectiveAmt;
         }
 
         $netRevenue = max(0, $grossRevenue - $refundTotal);
@@ -665,6 +782,10 @@ class CinemaAdminService
                 'discountTotal' => $discountTotal,
                 'refundTotal' => $refundTotal,
                 'refundCount' => $refundCount,
+                'fullRefundCount' => $fullRefundCount,
+                'partialRefundCount' => $partialRefundCount,
+                'pendingRefundCount' => $pendingRefundCount,
+                'pendingRefundTotal' => $pendingRefundTotal,
                 'netRevenue' => $netRevenue,
                 'ticketsSold' => $ticketsSold,
                 'onlineRevenue' => $onlineRevenue,
@@ -677,7 +798,7 @@ class CinemaAdminService
             'liveBreakdown' => [
                 'ticketRevenue' => CgvFormat::vnd($ticketRevenue),
                 'fbRevenue' => CgvFormat::vnd($comboRevenue),
-                'orderCount' => $settledOrders->where('trang_thai', 'Đã thanh toán')->count(),
+                'orderCount' => $settledOrders->whereIn('trang_thai', [DonHang::STATUS_PAID, DonHang::STATUS_PARTIAL_REFUND])->count(),
                 'showtimesCount' => $showtimes->count(),
             ],
             'transactions' => $settledOrders,

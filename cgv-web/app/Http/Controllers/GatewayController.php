@@ -167,12 +167,14 @@ class GatewayController extends Controller
             $signature !== null
         );
 
-        if ($res['status'] === 'PAID') {
+        if ($res['status'] === 'PAID' || ! empty($res['latePayment'])) {
             session()->forget(['booking_draft', 'active_hold_order_id', 'payos_pending_order']);
         }
 
+        $toastKind = $res['ok'] ? 'toast_success' : (! empty($res['latePayment']) ? 'toast_warning' : 'toast_error');
+
         return redirect()->route('gateway.result', $order->ma_don)
-            ->with($res['ok'] ? 'toast_success' : 'toast_error', $res['message']);
+            ->with($toastKind, $res['message']);
     }
 
     public function cancelSandbox(string $maDon): RedirectResponse
@@ -207,8 +209,9 @@ class GatewayController extends Controller
         $order = $this->ensureOwnedCustomerOrder($maDon);
 
         $resultState = match (true) {
-            $order->trang_thai === 'Đã thanh toán' => 'success',
-            $order->trang_thai === 'Chờ cổng thanh toán' || $order->trang_thai_cong === 'PENDING_GATEWAY' => 'pending',
+            in_array($order->trang_thai, [DonHang::STATUS_PAID, DonHang::STATUS_PARTIAL_REFUND], true) => 'success',
+            $order->needsRefund() || $order->trang_thai_cong === 'AUTO_REFUNDED' || $order->trang_thai_cong === 'LATE_PAID_NEED_REFUND' => 'late_refund',
+            $order->trang_thai === DonHang::STATUS_PENDING_GATEWAY || $order->trang_thai_cong === 'PENDING_GATEWAY' => 'pending',
             default => 'failed',
         };
 
@@ -255,9 +258,11 @@ class GatewayController extends Controller
                 'ok' => $res['ok'],
                 'status' => $res['status'],
                 'alreadyPaid' => $res['alreadyPaid'] ?? false,
+                'latePayment' => $res['latePayment'] ?? false,
                 'orderId' => $res['order']->ma_don,
+                'orderStatus' => $res['order']->trang_thai,
                 'message' => $res['message'],
-            ], $res['ok'] ? 200 : 422);
+            ], ($res['ok'] || ! empty($res['latePayment'])) ? 200 : 422);
         } catch (Throwable $e) {
             return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
         }

@@ -10,13 +10,52 @@
             <p class="text-xs text-slate-500 mt-0.5">Quản lý danh mục phim và kiểm tra xung đột trước khi công bố.</p>
         </div>
 
-        <form method="POST" action="{{ route('admin.movies.post') }}">
-            @csrf
-            <input type="hidden" name="action" value="add_movie" />
-            <button type="submit" class="h-10 px-5 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white font-semibold text-xs cursor-pointer">
-                + Thêm phim mới
-            </button>
-        </form>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <form method="POST" action="{{ route('admin.movies.post') }}">
+                @csrf
+                <input type="hidden" name="action" value="toggle_auto_classify_movies" />
+                <input type="hidden" name="movie" value="{{ $selectedMovie?->ma_phim }}" />
+                <input type="hidden" name="q" value="{{ $search }}" />
+                <input type="hidden" name="status" value="{{ $statusFilter }}" />
+                <input type="hidden" name="format" value="{{ $formatFilter }}" />
+                <button
+                    id="toggle-auto-classify-btn"
+                    type="submit"
+                    class="h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer {{ ($autoClassifyEnabled ?? false) ? 'bg-[#EAF5EE] text-[#1F7A47] hover:bg-[#dcf0e3]' : 'bg-white text-slate-600 hover:bg-slate-100 shadow-xs' }}"
+                    title="Tự động phân loại Đang chiếu / Sắp chiếu theo ngày khởi chiếu (trừ phim đã loại bỏ)"
+                >
+                    <span class="size-2 rounded-full {{ ($autoClassifyEnabled ?? false) ? 'bg-[#1F7A47]' : 'bg-slate-300' }}"></span>
+                    <span>Tự phân loại theo ngày: {{ ($autoClassifyEnabled ?? false) ? 'Bật' : 'Tắt' }}</span>
+                </button>
+            </form>
+
+            <form method="POST" action="{{ route('admin.movies.post') }}">
+                @csrf
+                <input type="hidden" name="action" value="toggle_auto_close_showtimes" />
+                <input type="hidden" name="movie" value="{{ $selectedMovie?->ma_phim }}" />
+                <input type="hidden" name="schedule" value="{{ $selectedScheduleId }}" />
+                <input type="hidden" name="q" value="{{ $search }}" />
+                <input type="hidden" name="status" value="{{ $statusFilter }}" />
+                <input type="hidden" name="format" value="{{ $formatFilter }}" />
+                <button
+                    id="toggle-auto-close-showtimes-btn"
+                    type="submit"
+                    class="h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer {{ ($autoClosePastEnabled ?? true) ? 'bg-[#EAF5EE] text-[#1F7A47] hover:bg-[#dcf0e3]' : 'bg-white text-slate-600 hover:bg-slate-100 shadow-xs' }}"
+                    title="Tự động chuyển suất chiếu sang Ngừng mở bán sau khi qua ngày và giờ chiếu"
+                >
+                    <span class="size-2 rounded-full {{ ($autoClosePastEnabled ?? true) ? 'bg-[#1F7A47]' : 'bg-slate-300' }}"></span>
+                    <span>Tự ngừng bán sau giờ chiếu: {{ ($autoClosePastEnabled ?? true) ? 'Bật' : 'Tắt' }}</span>
+                </button>
+            </form>
+
+            <form method="POST" action="{{ route('admin.movies.post') }}">
+                @csrf
+                <input type="hidden" name="action" value="add_movie" />
+                <button type="submit" class="h-10 px-5 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white font-semibold text-xs cursor-pointer">
+                    + Thêm phim mới
+                </button>
+            </form>
+        </div>
     </div>
 
     <div class="rounded-2xl bg-white p-5 space-y-4 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
@@ -70,7 +109,31 @@
                         <td class="py-2.5 px-3 text-xs text-slate-600">{{ $mv->thoi_luong }} phút</td>
                         <td class="py-2.5 px-3 text-xs font-semibold text-slate-700">{{ $mv->nhan_do_tuoi }}</td>
                         <td class="py-2.5 px-3 text-xs text-slate-600">{{ $mv->ngay_khoi_chieu->format('d/m/Y') }}</td>
-                        <td class="py-2.5 px-3 text-xs font-semibold text-[#1F7A47]">{{ $mv->trang_thai }}</td>
+                        <td class="py-2.5 px-3 text-xs">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-semibold {{ $mv->trang_thai === 'Ngừng chiếu' ? 'text-slate-500' : ($mv->trang_thai === 'Sắp chiếu' ? 'text-amber-700' : 'text-[#1F7A47]') }}">
+                                    {{ $mv->trang_thai }}
+                                </span>
+                                @if (($autoClassifyEnabled ?? false) || $mv->loai_bo_tu_phan_loai)
+                                    @php $mvExcluded = $mv->isExcludedFromAutoClassify(); @endphp
+                                    <form method="POST" action="{{ route('admin.movies.post') }}" onclick="event.stopPropagation()" class="inline-flex items-center gap-1">
+                                        @csrf
+                                        <input type="hidden" name="action" value="toggle_movie_auto_exclude" />
+                                        <input type="hidden" name="ma_phim" value="{{ $mv->ma_phim }}" />
+                                        <input type="hidden" name="q" value="{{ $search }}" />
+                                        <input type="hidden" name="status" value="{{ $statusFilter }}" />
+                                        <input type="hidden" name="format" value="{{ $formatFilter }}" />
+                                        <button
+                                            type="submit"
+                                            title="{{ $mvExcluded ? 'Đang chỉ định riêng — bấm để bật lại tự phân loại theo ngày' : 'Đang tự phân loại theo ngày — bấm để loại bỏ khỏi tự phân loại' }}"
+                                            class="rounded-full px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors {{ $mvExcluded ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-[#F2F4F8] text-slate-600 hover:bg-slate-200' }}"
+                                        >
+                                            {{ $mvExcluded ? 'Chỉ định riêng ↺' : 'Tự động · Loại bỏ' }}
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        </td>
                     </tr>
                 @empty
                     <tr>
@@ -84,30 +147,111 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-[1.35fr_0.95fr] gap-5 items-start">
         {{-- Lập lịch chiếu & Trạng thái mở bán (VH01) --}}
-        <div class="rounded-2xl bg-white p-5 space-y-4 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
+        <div class="rounded-2xl bg-white p-5 space-y-3.5 min-w-0 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-base font-bold text-[#141620]">Lập lịch chiếu</h2>
-                <form method="GET" action="{{ route('admin.movies') }}" class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    <input type="hidden" name="movie" value="{{ $selectedMovie?->ma_phim }}" />
-                    <select name="cinema" onchange="this.form.submit()" class="h-8 max-w-full min-w-0 px-2.5 bg-[#F3F5F9] rounded-lg text-[11px] outline-none cursor-pointer">
-                        <option value="ALL" @selected(($cinemaFilter ?? 'ALL') === 'ALL')>Tất cả rạp</option>
-                        @foreach ($cinemas ?? [] as $rap)
-                            <option value="{{ $rap->ma_rap }}" @selected(($cinemaFilter ?? 'ALL') === $rap->ma_rap)>{{ $rap->ten_rap }}</option>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-base font-bold text-[#141620]">Lập lịch chiếu</h2>
+                    <span id="sched-count-badge" class="rounded-full bg-[#F3F5F9] px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                        {{ $scheduleRows->count() }} suất
+                    </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    @if ($selectedMovie)
+                        <button
+                            type="button"
+                            id="sched-only-selected-btn"
+                            data-movie-code="{{ $selectedMovie->ma_phim }}"
+                            class="h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer {{ ($schedMovieFilter ?? 'ALL') === $selectedMovie->ma_phim ? 'bg-[#FFF1F3] text-[#D92D43]' : 'bg-[#F3F5F9] text-slate-600 hover:bg-slate-200' }}"
+                        >
+                            Chỉ phim {{ $selectedMovie->ma_phim }}
+                        </button>
+                    @endif
+                    <button
+                        type="button"
+                        id="sched-reset-filters-btn"
+                        class="hidden h-7 px-2.5 rounded-lg bg-[#F3F5F9] hover:bg-slate-200 text-[11px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                        Xóa lọc
+                    </button>
+                </div>
+            </div>
+
+            {{-- Thanh tìm kiếm & lọc đa chiều (Phim / Rạp / Phòng / Ngày / Trạng thái) --}}
+            <div class="space-y-2 rounded-xl bg-[#F8F9FC] p-3">
+                <div class="relative">
+                    <input
+                        id="sched-search-input"
+                        value="{{ $schedSearch ?? '' }}"
+                        placeholder="Tìm nhanh mã suất (SC-...), tên phim, phòng, rạp..."
+                        class="w-full h-9 px-3 pr-8 bg-white rounded-lg text-xs outline-none"
+                    />
+                    <x-icon name="search" class="size-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                    <select id="sched-filter-movie" aria-label="Lọc suất theo phim" class="w-full h-8 px-2.5 bg-white rounded-lg text-[11px] outline-none cursor-pointer">
+                        <option value="ALL" @selected(($schedMovieFilter ?? 'ALL') === 'ALL')>Tất cả phim</option>
+                        @foreach ($allMovies ?? $movies as $mvOpt)
+                            <option value="{{ $mvOpt->ma_phim }}" @selected(($schedMovieFilter ?? 'ALL') === $mvOpt->ma_phim)>{{ $mvOpt->ma_phim }} · {{ $mvOpt->ten_phim }}</option>
                         @endforeach
                     </select>
-                    <select name="sched_status_filter" onchange="this.form.submit()" class="h-8 px-2.5 bg-[#F3F5F9] rounded-lg text-[11px] outline-none cursor-pointer">
+
+                    <select id="sched-filter-cinema" aria-label="Lọc suất theo rạp" class="w-full h-8 px-2.5 bg-white rounded-lg text-[11px] outline-none cursor-pointer">
+                        <option value="ALL" @selected(($cinemaFilter ?? 'ALL') === 'ALL')>Tất cả rạp</option>
+                        @foreach ($cinemas ?? [] as $rap)
+                            <option value="{{ $rap->ma_rap }}" @selected(($cinemaFilter ?? 'ALL') === $rap->ma_rap || ($cinemaFilter ?? 'ALL') === $rap->ten_rap)>{{ str_replace('CGV ', '', $rap->ten_rap) }}</option>
+                        @endforeach
+                    </select>
+
+                    <select id="sched-filter-room" aria-label="Lọc suất theo phòng" class="w-full h-8 px-2.5 bg-white rounded-lg text-[11px] outline-none cursor-pointer">
+                        <option value="ALL" @selected(($schedRoomFilter ?? 'ALL') === 'ALL')>Tất cả phòng</option>
+                        @foreach ($rooms as $rm)
+                            <option value="{{ $rm->ma_phong }}" @selected(($schedRoomFilter ?? 'ALL') === $rm->ma_phong)>{{ $rm->ma_phong }} · {{ $rm->dinh_dang_phong }}</option>
+                        @endforeach
+                    </select>
+
+                    <select id="sched-filter-date" aria-label="Lọc suất theo ngày" class="w-full h-8 px-2.5 bg-white rounded-lg text-[11px] outline-none cursor-pointer">
+                        <option value="ALL" @selected(($schedDateFilter ?? 'ALL') === 'ALL')>Tất cả ngày</option>
+                        @foreach ($scheduleDates ?? [] as $ymd)
+                            <option value="{{ $ymd }}" @selected(($schedDateFilter ?? 'ALL') === $ymd)>{{ \Carbon\Carbon::parse($ymd)->format('d/m/Y') }}</option>
+                        @endforeach
+                    </select>
+
+                    <select id="sched-filter-status" aria-label="Lọc suất theo trạng thái" class="w-full h-8 px-2.5 bg-white rounded-lg text-[11px] outline-none cursor-pointer col-span-2 sm:col-span-1">
                         <option value="ALL" @selected(($showStatusFilter ?? 'ALL') === 'ALL')>Mọi trạng thái</option>
                         <option value="Mở bán" @selected(($showStatusFilter ?? 'ALL') === 'Mở bán')>Đang mở bán</option>
                         <option value="Ngừng mở bán" @selected(($showStatusFilter ?? 'ALL') === 'Ngừng mở bán')>Ngừng mở bán</option>
                     </select>
-                </form>
+                </div>
             </div>
 
-            <div class="divide-y divide-black/[0.04] max-h-[280px] overflow-y-auto">
+            <div id="sched-rows-list" class="divide-y divide-black/[0.04] max-h-[300px] overflow-y-auto">
                 @forelse ($scheduleRows as $st)
-                    @php $sel = $st->ma_suat === $selectedScheduleId; @endphp
-                    <div class="rounded-lg px-3 py-2.5 flex items-center justify-between gap-3 transition-colors {{ $sel ? 'bg-[#FFF1F3]' : 'hover:bg-[#F7F8FC]' }}">
-                        <a href="{{ route('admin.movies', ['movie' => $selectedMovie?->ma_phim, 'schedule' => $st->ma_suat, 'cinema' => $cinemaFilter ?? 'ALL', 'sched_status_filter' => $showStatusFilter ?? 'ALL']) }}" class="flex items-center gap-3 flex-1 min-w-0">
+                    @php
+                        $sel = $st->ma_suat === $selectedScheduleId;
+                        $searchBlob = mb_strtolower(implode(' ', array_filter([
+                            $st->ma_suat,
+                            $st->ma_phim,
+                            $st->phim?->ten_phim,
+                            $st->phongChieu?->rapChieu?->ten_rap,
+                            $st->phongChieu?->ten_phong,
+                            $st->ma_phong,
+                            $st->dinh_dang_chieu,
+                            $st->ngay_chieu?->format('d/m/Y'),
+                        ])));
+                    @endphp
+                    <div
+                        data-sched-item="1"
+                        data-movie="{{ $st->ma_phim }}"
+                        data-cinema="{{ $st->phongChieu?->ma_rap ?? '' }}"
+                        data-cinema-name="{{ $st->phongChieu?->rapChieu?->ten_rap ?? '' }}"
+                        data-room="{{ $st->ma_phong }}"
+                        data-date="{{ $st->ngay_chieu?->format('Y-m-d') ?? '' }}"
+                        data-status="{{ $st->trang_thai }}"
+                        data-search="{{ $searchBlob }}"
+                        class="rounded-lg px-3 py-2.5 flex items-center justify-between gap-3 transition-colors {{ $sel ? 'bg-[#FFF1F3]' : 'hover:bg-[#F7F8FC]' }}"
+                    >
+                        <a href="{{ route('admin.movies', ['movie' => $st->ma_phim, 'schedule' => $st->ma_suat, 'cinema' => $cinemaFilter ?? 'ALL', 'sched_status_filter' => $showStatusFilter ?? 'ALL']) }}" class="flex items-center gap-3 flex-1 min-w-0">
                             <div class="shrink-0">
                                 <p class="text-sm font-extrabold text-[#141620]">{{ $st->bat_dau->format('H:i') }}</p>
                                 <p class="text-[10px] text-slate-400">{{ $st->ket_thuc->format('H:i') }} · {{ $st->ngay_chieu->format('d/m') }}</p>
@@ -121,23 +265,49 @@
                             @csrf
                             <input type="hidden" name="action" value="toggle_showtime_status" />
                             <input type="hidden" name="ma_suat" value="{{ $st->ma_suat }}" />
-                            <button type="submit" class="rounded-full px-2.5 py-1 text-[10px] font-bold cursor-pointer {{ $st->trang_thai === 'Mở bán' ? 'bg-[#EAF5EE] text-[#1F7A47]' : 'bg-slate-200 text-slate-600' }}">
-                                {{ $st->trang_thai }}
+                            @php $isPastShow = $st->isPast(); @endphp
+                            <button
+                                type="submit"
+                                title="{{ $isPastShow ? 'Suất chiếu đã qua ngày/giờ mở bán' : 'Bấm để đổi trạng thái mở bán' }}"
+                                class="rounded-full px-2.5 py-1 text-[10px] font-bold cursor-pointer {{ $st->trang_thai === 'Mở bán' ? 'bg-[#EAF5EE] text-[#1F7A47]' : ($isPastShow ? 'bg-slate-200 text-slate-600' : 'bg-slate-200 text-slate-600') }}"
+                            >
+                                {{ $st->trang_thai }}{{ $isPastShow && $st->trang_thai === 'Ngừng mở bán' ? ' · Quá giờ' : '' }}
                             </button>
                         </form>
                     </div>
                 @empty
                     <p class="py-6 text-center text-xs text-slate-400">Chưa có suất chiếu nào.</p>
                 @endforelse
+                <p id="sched-empty-filtered" class="hidden py-6 text-center text-xs text-slate-400">Không tìm thấy suất chiếu phù hợp bộ lọc.</p>
             </div>
 
+            @php
+                $formSchedMovie = request()->filled('schedule') && $selectedSchedule
+                    ? $selectedSchedule->ma_phim
+                    : ($selectedMovie?->ma_phim ?? $selectedSchedule?->ma_phim ?? 'PH01');
+            @endphp
             <form method="POST" action="{{ route('admin.movies.post') }}" class="space-y-3 pt-2">
                 @csrf
-                <input type="hidden" name="sched_movie" value="{{ $selectedMovie?->ma_phim ?? 'PH01' }}" />
                 @if (! empty($selectedSchedule))
                     <input type="hidden" name="edit_ma_suat" value="{{ $selectedSchedule->ma_suat }}" />
                     <input type="hidden" name="ma_suat" value="{{ $selectedSchedule->ma_suat }}" />
                 @endif
+
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="text-[11px] text-slate-500 block">Phim lập lịch</label>
+                        @if (! empty($selectedSchedule))
+                            <span class="text-[10px] text-slate-400">Đang chọn sửa: <strong class="text-[#141620]">{{ $selectedSchedule->ma_suat }}</strong></span>
+                        @endif
+                    </div>
+                    <select name="sched_movie" class="w-full h-9 px-2.5 bg-[#F3F5F9] rounded-lg text-xs outline-none cursor-pointer">
+                        @foreach ($allMovies ?? $movies as $mvOpt)
+                            <option value="{{ $mvOpt->ma_phim }}" @selected(old('sched_movie', $formSchedMovie) === $mvOpt->ma_phim)>
+                                {{ $mvOpt->ma_phim }} · {{ $mvOpt->ten_phim }} ({{ $mvOpt->thoi_luong }} phút · {{ $mvOpt->trang_thai }})
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div class="space-y-1">
@@ -342,13 +512,36 @@
                 @endif
             </div>
 
-            <div class="space-y-1">
-                <label class="text-[11px] text-slate-500 block">Trạng thái</label>
-                <select name="trang_thai" class="w-full h-9 px-3 bg-[#F3F5F9] rounded-lg text-xs outline-none cursor-pointer">
+            <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-[11px] text-slate-500 block">Trạng thái</label>
+                    <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                        <input type="hidden" name="loai_bo_tu_phan_loai" value="0" />
+                        <input
+                            id="movie-exclude-auto-checkbox"
+                            type="checkbox"
+                            name="loai_bo_tu_phan_loai"
+                            value="1"
+                            {{ ($selectedMovie->loai_bo_tu_phan_loai ?? false) ? 'checked' : '' }}
+                            class="size-3.5 rounded accent-[#D92D43] cursor-pointer"
+                        />
+                        <span>Loại bỏ khỏi tự phân loại (chỉ định riêng)</span>
+                    </label>
+                </div>
+                <select id="movie-status-select" name="trang_thai" class="w-full h-9 px-3 bg-[#F3F5F9] rounded-lg text-xs outline-none cursor-pointer">
                     <option value="Đang chiếu (Mở bán)" {{ $selectedMovie->trang_thai === 'Đang chiếu' ? 'selected' : '' }}>Đang chiếu (Mở bán)</option>
                     <option value="Sắp chiếu" {{ $selectedMovie->trang_thai === 'Sắp chiếu' ? 'selected' : '' }}>Sắp chiếu</option>
                     <option value="Ngừng chiếu" {{ $selectedMovie->trang_thai === 'Ngừng chiếu' ? 'selected' : '' }}>Ngừng chiếu</option>
                 </select>
+                <p class="text-[10px] text-slate-400">
+                    @if (($autoClassifyEnabled ?? false) && ! $selectedMovie->isExcludedFromAutoClassify())
+                        Đang tự phân loại theo ngày khởi chiếu ({{ $selectedMovie->computeStatusByReleaseDate() }}). Nếu đổi trạng thái thủ công, phim sẽ tự chuyển sang chỉ định riêng.
+                    @elseif ($selectedMovie->loai_bo_tu_phan_loai ?? false)
+                        Phim đang được loại bỏ khỏi tự phân loại — giữ nguyên trạng thái bạn chỉ định.
+                    @else
+                        Chế độ tự phân loại đang Tắt — áp dụng trực tiếp trạng thái bạn chọn.
+                    @endif
+                </p>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-[1.4fr_0.8fr] gap-2 pt-1">
@@ -415,6 +608,97 @@
         }, { once: true });
         probe.addEventListener('error', finish, { once: true });
     });
+
+    const movieAutoClassifyEnabled = @json((bool) ($autoClassifyEnabled ?? false));
+    document.getElementById('movie-status-select')?.addEventListener('change', () => {
+        if (!movieAutoClassifyEnabled) return;
+        const cb = document.getElementById('movie-exclude-auto-checkbox');
+        if (cb && !cb.checked) {
+            cb.checked = true;
+            window.cgvToast?.('Đã tự đánh dấu chỉ định riêng cho phim này.', 'info');
+        }
+    });
+
+    // Lọc & tìm kiếm suất chiếu tức thì trong card Lập lịch chiếu
+    (function initScheduleFilters() {
+        const searchEl = document.getElementById('sched-search-input');
+        const movieEl = document.getElementById('sched-filter-movie');
+        const cinemaEl = document.getElementById('sched-filter-cinema');
+        const roomEl = document.getElementById('sched-filter-room');
+        const dateEl = document.getElementById('sched-filter-date');
+        const statusEl = document.getElementById('sched-filter-status');
+        const onlyBtn = document.getElementById('sched-only-selected-btn');
+        const resetBtn = document.getElementById('sched-reset-filters-btn');
+        const badgeEl = document.getElementById('sched-count-badge');
+        const emptyEl = document.getElementById('sched-empty-filtered');
+        const items = Array.from(document.querySelectorAll('[data-sched-item="1"]'));
+        if (!items.length) return;
+
+        const applyScheduleFilters = () => {
+            const q = (searchEl?.value || '').trim().toLowerCase();
+            const mv = movieEl?.value || 'ALL';
+            const cinema = cinemaEl?.value || 'ALL';
+            const room = roomEl?.value || 'ALL';
+            const date = dateEl?.value || 'ALL';
+            const st = statusEl?.value || 'ALL';
+
+            let visible = 0;
+            items.forEach((row) => {
+                const okQ = !q || (row.dataset.search || '').includes(q);
+                const okMv = mv === 'ALL' || row.dataset.movie === mv;
+                const okCin = cinema === 'ALL' || row.dataset.cinema === cinema || row.dataset.cinemaName === cinema;
+                const okRoom = room === 'ALL' || row.dataset.room === room;
+                const okDate = date === 'ALL' || row.dataset.date === date;
+                const okSt = st === 'ALL' || row.dataset.status === st;
+                const show = okQ && okMv && okCin && okRoom && okDate && okSt;
+                row.classList.toggle('hidden', !show);
+                if (show) visible++;
+            });
+
+            const hasFilter = Boolean(q || mv !== 'ALL' || cinema !== 'ALL' || room !== 'ALL' || date !== 'ALL' || st !== 'ALL');
+            if (badgeEl) {
+                badgeEl.textContent = hasFilter ? `${visible} / ${items.length} suất` : `${items.length} suất`;
+            }
+            if (emptyEl) {
+                emptyEl.classList.toggle('hidden', visible > 0);
+            }
+            if (resetBtn) {
+                resetBtn.classList.toggle('hidden', !hasFilter);
+            }
+            if (onlyBtn) {
+                const targetMv = onlyBtn.dataset.movieCode;
+                const activeOnly = mv === targetMv;
+                onlyBtn.className = `h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                    activeOnly ? 'bg-[#FFF1F3] text-[#D92D43]' : 'bg-[#F3F5F9] text-slate-600 hover:bg-slate-200'
+                }`;
+            }
+        };
+
+        searchEl?.addEventListener('input', applyScheduleFilters);
+        [movieEl, cinemaEl, roomEl, dateEl, statusEl].forEach((el) => {
+            el?.addEventListener('change', applyScheduleFilters);
+        });
+
+        onlyBtn?.addEventListener('click', () => {
+            if (!movieEl) return;
+            const code = onlyBtn.dataset.movieCode;
+            movieEl.value = movieEl.value === code ? 'ALL' : code;
+            movieEl.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        resetBtn?.addEventListener('click', () => {
+            if (searchEl) searchEl.value = '';
+            [movieEl, cinemaEl, roomEl, dateEl, statusEl].forEach((el) => {
+                if (el) {
+                    el.value = 'ALL';
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
+            applyScheduleFilters();
+        });
+
+        document.addEventListener('DOMContentLoaded', applyScheduleFilters);
+    })();
 
     window.cgvSelectAdminMovie = function (url) {
         if (!movieDirty) {

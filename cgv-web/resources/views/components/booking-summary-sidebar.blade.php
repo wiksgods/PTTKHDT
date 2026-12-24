@@ -1,10 +1,11 @@
-@props(['showtime', 'summary', 'draft', 'ctaLabel' => 'Tiếp tục thanh toán', 'ctaIcon' => 'arrow-right', 'footerNote' => null, 'ctaFormId' => null, 'ctaFormAction' => null, 'ctaHref' => null])
+@props(['showtime', 'summary', 'draft', 'savedVouchers' => null, 'ctaLabel' => 'Tiếp tục thanh toán', 'ctaIcon' => 'arrow-right', 'footerNote' => null, 'ctaFormId' => null, 'ctaFormAction' => null, 'ctaHref' => null])
 
 @php
     $movie = $showtime->phim;
     $cinema = $showtime->phongChieu?->rapChieu?->ten_rap ?? 'CGV Hùng Vương Plaza';
     $fmt = $showtime->dinh_dang_chieu === 'IMAX' ? 'IMAX 2D' : $showtime->dinh_dang_chieu;
     $audioLabel = $showtime->audioLabel();
+    $savedList = collect($savedVouchers ?? []);
 @endphp
 
 <div class="space-y-2.5">
@@ -56,16 +57,47 @@
                 </button>
             </div>
             <div class="flex gap-2">
-                <input id="summary-voucher-input" type="text" value="{{ $draft['voucherCode'] ?? '' }}" placeholder="Nhập mã ưu đãi..." class="flex-1 h-9 px-3 bg-[#1B1D27] text-white rounded-lg text-xs font-semibold uppercase outline-none" />
+                <input id="summary-voucher-input" type="text" list="saved-voucher-suggestions" value="{{ $draft['voucherCode'] ?? '' }}" placeholder="Nhập mã ưu đãi..." class="flex-1 h-9 px-3 bg-[#1B1D27] text-white rounded-lg text-xs font-semibold uppercase outline-none" />
                 <button type="button" id="summary-apply-voucher" class="h-9 px-3.5 rounded-lg bg-[#242733] hover:bg-[#2f3344] text-white text-xs font-semibold cursor-pointer">
                     Áp dụng
                 </button>
             </div>
-            <p id="summary-voucher-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-400 {{ $summary['appliedVoucher'] ? '' : 'hidden' }}">
+            @if ($savedList->isNotEmpty())
+                <datalist id="saved-voucher-suggestions">
+                    @foreach ($savedList as $sv)
+                        @php $svDisp = $sv->loai_giam === 'percent' ? ((int) $sv->gia_tri_giam).'%' : \App\Support\CgvFormat::vnd($sv->gia_tri_giam); @endphp
+                        <option value="{{ $sv->ma_voucher }}">Giảm {{ $svDisp }} · Đơn vé từ {{ \App\Support\CgvFormat::vnd($sv->don_toi_thieu) }}</option>
+                    @endforeach
+                </datalist>
+                <div id="summary-saved-voucher-list" class="space-y-1.5 pt-0.5">
+                    <p class="text-[11px] text-slate-400">Mã đã lưu của bạn (bấm để điền nhanh):</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        @foreach ($savedList as $sv)
+                            @php
+                                $svDisp = $sv->loai_giam === 'percent' ? ((int) $sv->gia_tri_giam).'%' : \App\Support\CgvFormat::vnd($sv->gia_tri_giam);
+                                $isCur = strtoupper((string) ($draft['voucherCode'] ?? '')) === strtoupper($sv->ma_voucher);
+                            @endphp
+                            <button
+                                type="button"
+                                data-saved-voucher-pick="{{ $sv->ma_voucher }}"
+                                title="Giảm {{ $svDisp }} · Đơn vé từ {{ \App\Support\CgvFormat::vnd($sv->don_toi_thieu) }}"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer {{ $isCur ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40' : 'bg-[#1B1D27] hover:bg-[#252938] text-slate-200 ring-1 ring-white/[0.08]' }}"
+                            >
+                                {{ $sv->ma_voucher }} · -{{ $svDisp }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+            @else
+                <p id="summary-saved-voucher-empty" class="text-[11px] text-slate-400 pt-0.5">
+                    Nhấn vào <a href="{{ route('promotions.index') }}" class="font-semibold text-[#FF6B7D] hover:text-[#FF8595] underline">Ưu đãi</a> để lấy thêm voucher.
+                </p>
+            @endif
+            <p id="summary-voucher-badge" class="{{ $summary['appliedVoucher'] ? 'inline-flex' : 'hidden' }} items-center gap-1.5 text-[11px] font-medium text-emerald-400">
                 <x-icon name="check" class="size-3.5" />
                 <span id="summary-voucher-text">
                     @if ($summary['appliedVoucher'])
-                        Đã giảm {{ $summary['appliedVoucher']->hien_thi_giam }} cho hội viên Gold
+                        Đã giảm {{ $summary['appliedVoucher']->hien_thi_giam }} ({{ $summary['appliedVoucher']->ma_voucher }})
                     @endif
                 </span>
             </p>
@@ -108,9 +140,15 @@
                 {{ \App\Support\CgvFormat::vnd($summary['totalPayable']) }}
             </p>
             @if ($ctaFormId)
+                @php $knownCtaIcons = ['check', 'arrow-right', 'refresh-cw']; @endphp
                 <button type="submit" id="summary-cta-submit" form="{{ $ctaFormId }}" @if ($ctaFormAction) formaction="{{ $ctaFormAction }}" @endif class="w-full h-11 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white font-semibold text-xs inline-flex items-center justify-center cursor-pointer">
                     <span id="summary-cta-label">{{ $ctaLabel }}</span>
-                    <x-icon :name="$ctaIcon" class="size-3.5 ml-1.5" />
+                    <span id="summary-cta-icon-check" class="{{ $ctaIcon === 'check' ? 'inline-flex' : 'hidden' }} items-center ml-1.5"><x-icon name="check" class="size-3.5" /></span>
+                    <span id="summary-cta-icon-arrow" class="{{ $ctaIcon === 'arrow-right' ? 'inline-flex' : 'hidden' }} items-center ml-1.5"><x-icon name="arrow-right" class="size-3.5" /></span>
+                    <span id="summary-cta-icon-refresh" class="{{ $ctaIcon === 'refresh-cw' ? 'inline-flex' : 'hidden' }} items-center ml-1.5"><x-icon name="refresh-cw" class="size-3.5" /></span>
+                    @if (! in_array($ctaIcon, $knownCtaIcons, true))
+                        <x-icon :name="$ctaIcon" class="size-3.5 ml-1.5" />
+                    @endif
                 </button>
             @elseif ($ctaHref)
                 <button type="button" id="summary-cta-btn" data-href="{{ $ctaHref }}" class="w-full h-11 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white font-semibold text-xs inline-flex items-center justify-center cursor-pointer">

@@ -103,7 +103,7 @@
 
             <div class="flex items-center justify-between text-xs pt-1">
                 <span class="text-slate-500">Tổng thanh toán</span>
-                <span id="fb-grand-total" class="text-base font-extrabold text-[#141620] tabular-nums">158.000 đ</span>
+                <span id="fb-grand-total" class="text-base font-extrabold text-[#141620] tabular-nums">0 đ</span>
             </div>
 
             <button type="submit" class="w-full h-10 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white font-semibold text-xs cursor-pointer">
@@ -130,7 +130,7 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-5 items-start">
-            <div class="rounded-2xl bg-white p-5 space-y-4 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
+            <div class="rounded-2xl bg-white p-5 space-y-4 min-w-0 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
                 <h3 class="text-sm font-bold text-[#141620]">Bảng tồn kho theo ca</h3>
                 <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse min-w-[520px]">
@@ -246,7 +246,7 @@
     const lastPaidFbReceipt = @json($lastFbReceipt ?? null);
     const fbCinemaName = @json($selectedCinema ?? 'CGV Hùng Vương Plaza');
     const fbStaffName = @json($staffName ?? 'Nhân viên quầy');
-    let fbCart = { CB01: 1, CB04: 1 };
+    let fbCart = {};
     let fbCartDirty = false;
 
     function renderFbCart() {
@@ -345,19 +345,21 @@
         if (fbPickupCode && fbSearchInput) fbPickupCode.value = fbSearchInput.value.trim();
     });
 
-    window.cgvBindPayosWorkspace({
-        prefix: 'fb',
-        selectId: 'fb-payment-method',
-        createUrl: @json(route('payos.create')),
-        statusUrlTemplate: @json(route('payos.status', ['orderCode' => '__ORDER__'])),
-        waitingHint: 'Đang chờ khách quét mã VietQR... Hóa đơn tự xác nhận khi nhận tiền.',
-        onPaidMessage: 'Đã nhận chuyển khoản F&B qua payOS!',
-        buildPayload: () => ({
-            flow: 'concessions',
-            combo_quantities: fbCart,
-            payment_method: 'QR / Ví điện tử',
-        }),
+    document.addEventListener('DOMContentLoaded', () => {
+        window.cgvBindPayosWorkspace({
+            prefix: 'fb',
+            selectId: 'fb-payment-method',
+            createUrl: @json(route('payos.create')),
+            statusUrlTemplate: @json(route('payos.status', ['orderCode' => '__ORDER__'])),
+            waitingHint: 'Đang tự động kiểm tra chuyển khoản VietQR mỗi 4 giây... Hóa đơn tự xác nhận ngay khi nhận tiền.',
+            onPaidMessage: 'Đã nhận chuyển khoản F&B qua payOS!',
+            buildPayload: () => ({
+                flow: 'concessions',
+                combo_quantities: fbCart,
+                payment_method: 'QR / Ví điện tử',
+            }),
+        });
+        renderFbCart();
     });
-    renderFbCart();
 </script>
 @endpush

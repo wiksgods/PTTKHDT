@@ -13,6 +13,24 @@
         ['group' => 'Hoàn vé tại quầy (-)', 'cash' => -$rf['cash'], 'qr' => -$rf['qr'], 'card' => -$rf['card'], 'total' => -($metrics['refundTotal'] ?? 0), 'bold' => false],
         ['group' => 'Doanh thu thuần thực tế', 'cash' => $tb['cash'] + $cb['cash'] - $rf['cash'], 'qr' => $tb['qr'] + $cb['qr'] - $rf['qr'], 'card' => $tb['card'] + $cb['card'] - $rf['card'], 'total' => $metrics['systemRevenue'] ?? 0, 'bold' => true],
     ];
+    $denoms = [
+        ['id' => 'cnt-500', 'sub' => 'sub-500', 'name' => 'n500', 'label' => '500.000 đ', 'value' => 500000],
+        ['id' => 'cnt-200', 'sub' => 'sub-200', 'name' => 'n200', 'label' => '200.000 đ', 'value' => 200000],
+        ['id' => 'cnt-100k', 'sub' => 'sub-100k', 'name' => 'n100', 'label' => '100.000 đ', 'value' => 100000],
+        ['id' => 'cnt-100', 'sub' => 'sub-100', 'name' => 'n100_50', 'label' => '50.000 đ', 'value' => 50000],
+        ['id' => 'cnt-20', 'sub' => 'sub-20', 'name' => 'n20', 'label' => '20.000 đ', 'value' => 20000],
+        ['id' => 'cnt-10', 'sub' => 'sub-10', 'name' => 'n10', 'label' => '10.000 đ', 'value' => 10000],
+        ['id' => 'cnt-5', 'sub' => 'sub-5', 'name' => 'n5', 'label' => '5.000 đ', 'value' => 5000],
+        ['id' => 'cnt-2', 'sub' => 'sub-2', 'name' => 'n2', 'label' => '2.000 đ', 'value' => 2000],
+        ['id' => 'cnt-1', 'sub' => 'sub-1', 'name' => 'n1', 'label' => '1.000 đ', 'value' => 1000],
+    ];
+    $remCash = max(0, (int) ($metrics['cashExpected'] ?? 0));
+    foreach ($denoms as $idx => $d) {
+        $cnt = intdiv($remCash, $d['value']);
+        $denoms[$idx]['default'] = $cnt;
+        $remCash -= $cnt * $d['value'];
+    }
+    $oddRemainder = $remCash;
 @endphp
 
 @section('content')
@@ -67,7 +85,7 @@
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 items-start">
-        <div class="space-y-3">
+        <div class="space-y-3 min-w-0">
             <div class="rounded-2xl bg-white p-5 space-y-4 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
                 <div>
                     <h2 class="text-base font-bold text-[#141620]">Đối chiếu tiền vé, combo và hoàn theo phương thức</h2>
@@ -130,20 +148,21 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
+                        @foreach ($denoms as $d)
+                            <tr>
+                                <td class="py-1.5 px-3 text-xs text-slate-700">{{ $d['label'] }}</td>
+                                <td class="py-1.5 px-3">
+                                    <input id="{{ $d['id'] }}" name="{{ $d['name'] }}" type="number" min="0" value="{{ $d['default'] }}" data-denom="{{ $d['value'] }}" data-sub="{{ $d['sub'] }}" class="shift-denom-input h-7 w-16 text-xs px-2 rounded bg-[#F8F9FC] outline-none" />
+                                </td>
+                                <td id="{{ $d['sub'] }}" class="py-1.5 px-3 text-xs font-semibold text-right tabular-nums">0 đ</td>
+                            </tr>
+                        @endforeach
                         <tr>
-                            <td class="py-2 px-3 text-xs text-slate-700">500.000 đ</td>
-                            <td class="py-2 px-3"><input id="cnt-500" name="n500" type="number" value="{{ intdiv((int) $metrics['cashExpected'], 500000) }}" class="h-7 w-14 text-xs px-2 rounded bg-[#F8F9FC] outline-none" /></td>
-                            <td id="sub-500" class="py-2 px-3 text-xs font-semibold text-right tabular-nums">0 đ</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 px-3 text-xs text-slate-700">200.000 đ</td>
-                            <td class="py-2 px-3"><input id="cnt-200" name="n200" type="number" value="{{ intdiv(((int) $metrics['cashExpected']) % 500000, 200000) }}" class="h-7 w-14 text-xs px-2 rounded bg-[#F8F9FC] outline-none" /></td>
-                            <td id="sub-200" class="py-2 px-3 text-xs font-semibold text-right tabular-nums">0 đ</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 px-3 text-xs text-slate-700">50.000 đ</td>
-                            <td class="py-2 px-3"><input id="cnt-100" name="n100_50" type="number" value="{{ intdiv((((int) $metrics['cashExpected']) % 500000) % 200000, 50000) }}" class="h-7 w-14 text-xs px-2 rounded bg-[#F8F9FC] outline-none" /></td>
-                            <td id="sub-100" class="py-2 px-3 text-xs font-semibold text-right tabular-nums">0 đ</td>
+                            <td class="py-1.5 px-3 text-xs text-slate-700">Tiền lẻ khác (đ)</td>
+                            <td class="py-1.5 px-3">
+                                <input id="cnt-odd" name="n_odd" type="number" min="0" value="{{ $oddRemainder }}" data-denom="1" data-sub="sub-odd" class="shift-denom-input h-7 w-16 text-xs px-2 rounded bg-[#F8F9FC] outline-none" />
+                            </td>
+                            <td id="sub-odd" class="py-1.5 px-3 text-xs font-semibold text-right tabular-nums">0 đ</td>
                         </tr>
                     </tbody>
                 </table>
@@ -201,10 +220,24 @@
         </div>
         <div class="space-y-2 text-xs mt-4 max-h-64 overflow-y-auto">
             @forelse ($metrics['shiftOrders'] ?? [] as $so)
+                @php
+                    $isFullRef = $so->isFullyRefunded();
+                    $isPartRef = $so->isPartiallyRefunded();
+                    $isNeedsRef = $so->needsRefund();
+                    $statusSuffix = $isPartRef ? ' · Hoàn 1 phần' : ($isNeedsRef ? ' · Cần hoàn tiền' : '');
+                @endphp
                 <div class="flex justify-between p-2.5 rounded-lg bg-[#F8F9FC]">
-                    <span>{{ $so->ma_don }} ({{ $so->kenh_ban }} · {{ $so->phuong_thuc }})</span>
-                    <span class="font-bold {{ $so->trang_thai === 'Đã hủy' ? 'text-[#C6283B]' : '' }}">
-                        {{ $so->trang_thai === 'Đã hủy' ? '-'.\App\Support\CgvFormat::vnd($so->so_tien_da_hoan ?: $so->tong_thanh_toan) : \App\Support\CgvFormat::vnd($so->tong_thanh_toan) }}
+                    <span>{{ $so->ma_don }} ({{ $so->kenh_ban }} · {{ $so->phuong_thuc }}{{ $statusSuffix }})</span>
+                    <span class="font-bold {{ ($isFullRef || $isNeedsRef) ? 'text-[#C6283B]' : '' }}">
+                        @if ($isNeedsRef)
+                            Cần hoàn {{ \App\Support\CgvFormat::vnd($so->so_tien_can_hoan ?: $so->tong_thanh_toan) }}
+                        @elseif ($isFullRef)
+                            -{{ \App\Support\CgvFormat::vnd($so->so_tien_da_hoan ?: $so->tong_thanh_toan) }}
+                        @elseif ($isPartRef)
+                            {{ \App\Support\CgvFormat::vnd($so->tong_thanh_toan) }} (-{{ \App\Support\CgvFormat::vnd($so->so_tien_da_hoan) }})
+                        @else
+                            {{ \App\Support\CgvFormat::vnd($so->tong_thanh_toan) }}
+                        @endif
                     </span>
                 </div>
             @empty
@@ -220,18 +253,17 @@
     const expectedCash = {{ (int) $metrics['cashExpected'] }};
     const formatShiftVnd = (n) => (window.cgvFormatVnd ? window.cgvFormatVnd(n) : `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} đ`);
     function recalcShift() {
-        const n500 = Number(document.getElementById('cnt-500')?.value || 0);
-        const n200 = Number(document.getElementById('cnt-200')?.value || 0);
-        const n100 = Number(document.getElementById('cnt-100')?.value || 0);
-        const s500 = n500 * 500000;
-        const s200 = n200 * 200000;
-        const s100 = n100 * 50000;
-        const total = s500 + s200 + s100;
+        let total = 0;
+        document.querySelectorAll('.shift-denom-input').forEach((el) => {
+            const count = Math.max(0, Number(el.value || 0));
+            const denom = Number(el.dataset.denom || 0);
+            const sub = count * denom;
+            total += sub;
+            const subEl = document.getElementById(el.dataset.sub);
+            if (subEl) subEl.textContent = formatShiftVnd(sub);
+        });
         const diff = total - expectedCash;
 
-        document.getElementById('sub-500').textContent = formatShiftVnd(s500);
-        document.getElementById('sub-200').textContent = formatShiftVnd(s200);
-        document.getElementById('sub-100').textContent = formatShiftVnd(s100);
         document.getElementById('shift-actual-counted').textContent = formatShiftVnd(total);
         document.getElementById('shift-diff-kpi-val').textContent = formatShiftVnd(diff);
 
@@ -249,8 +281,8 @@
         bannerTxt.textContent = ok ? 'Khớp số liệu hệ thống' : `Chênh lệch ${formatShiftVnd(diff)} — cần ghi chú lý do`;
     }
 
-    ['cnt-500', 'cnt-200', 'cnt-100'].forEach((id) => {
-        document.getElementById(id)?.addEventListener('input', recalcShift);
+    document.querySelectorAll('.shift-denom-input').forEach((el) => {
+        el.addEventListener('input', recalcShift);
     });
     document.addEventListener('DOMContentLoaded', recalcShift);
 </script>

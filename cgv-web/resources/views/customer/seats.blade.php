@@ -49,7 +49,7 @@
     @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-[1.6fr_0.9fr] gap-6 items-start">
-        <div class="space-y-5">
+        <div class="space-y-5 min-w-0">
             {{-- Seat Map Panel --}}
             <div
                 id="seat-map-panel"
@@ -207,6 +207,7 @@
             :showtime="$showtime"
             :summary="$summary"
             :draft="$draft"
+            :savedVouchers="$savedVouchers ?? collect()"
             ctaLabel="Tiếp tục thanh toán"
             :ctaHref="route('booking.hold', $showtime->ma_suat)"
         />
@@ -220,7 +221,7 @@
     const showtimeId = @json($showtime->ma_suat);
     const holdPostUrl = @json(route('booking.hold', $showtime->ma_suat));
     let selectedSeats = @json($selectedSeats);
-    let comboQuantities = @json($draft['comboQuantities'] ?? ['CB01' => 1, 'CB02' => 0]);
+    let comboQuantities = @json($draft['comboQuantities'] ?? []);
 
     function updateSummaryUi(summary) {
         document.getElementById('summary-seat-tier').textContent = summary.seatTierLabel;
@@ -248,13 +249,22 @@
             removeBtn.classList.toggle('hidden', voucherVal === '');
         }
         if (badge && badgeText) {
-            if (summary.appliedVoucher) {
-                badge.classList.remove('hidden');
-                badgeText.textContent = `Đã giảm ${summary.appliedVoucher.hien_thi_giam} cho hội viên Gold`;
-            } else {
-                badge.classList.add('hidden');
+            const hasApplied = Boolean(summary.appliedVoucher);
+            badge.classList.toggle('hidden', !hasApplied);
+            badge.classList.toggle('inline-flex', hasApplied);
+            if (hasApplied) {
+                badgeText.textContent = `Đã giảm ${summary.appliedVoucher.hien_thi_giam} (${summary.appliedVoucher.ma_voucher})`;
             }
         }
+        const activeCode = (summary.appliedVoucher?.ma_voucher || voucherVal || '').toUpperCase();
+        document.querySelectorAll('[data-saved-voucher-pick]').forEach((chip) => {
+            const matched = activeCode !== '' && chip.dataset.savedVoucherPick?.toUpperCase() === activeCode;
+            chip.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ' + (
+                matched
+                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                    : 'bg-[#1B1D27] hover:bg-[#252938] text-slate-200 ring-1 ring-white/[0.08]'
+            );
+        });
         if (errEl) {
             if (summary.voucherError) {
                 errEl.textContent = summary.voucherError;
@@ -367,6 +377,13 @@
     });
 
     document.getElementById('summary-apply-voucher')?.addEventListener('click', () => syncDraft(true));
+    document.querySelectorAll('[data-saved-voucher-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const inp = document.getElementById('summary-voucher-input');
+            if (inp) inp.value = btn.dataset.savedVoucherPick || '';
+            syncDraft(true);
+        });
+    });
     document.getElementById('summary-remove-voucher')?.addEventListener('click', () => {
         const inp = document.getElementById('summary-voucher-input');
         if (inp) inp.value = '';

@@ -15,7 +15,20 @@
         ->unique('value')
         ->values()
         ->all();
-    $activeFilterCount = ($formatFilter !== 'ALL' ? 1 : 0) + ($genreFilter !== 'ALL' ? 1 : 0);
+    $ageOptions = collect([['value' => 'ALL', 'label' => 'Tất cả']])
+        ->merge(collect($dynamicAges ?? ['P', 'K', 'T13', 'T16', 'T18'])->map(fn (string $a) => ['value' => $a, 'label' => $a]))
+        ->unique('value')
+        ->values()
+        ->all();
+    $selectedFormatList = $selectedFormats ?? ($formatFilter !== 'ALL' ? array_values(array_filter(explode(',', (string) $formatFilter))) : []);
+    $selectedGenreList = $selectedGenres ?? ($genreFilter !== 'ALL' ? array_values(array_filter(explode(',', (string) $genreFilter))) : []);
+    $selectedAgeList = $selectedAges ?? (($ageFilter ?? 'ALL') !== 'ALL' ? array_values(array_filter(explode(',', (string) $ageFilter))) : []);
+    $filterGroups = [
+        ['key' => 'format', 'label' => 'Định dạng', 'options' => $formatOptions, 'selected' => $selectedFormatList],
+        ['key' => 'genre', 'label' => 'Thể loại', 'options' => $genreOptions, 'selected' => $selectedGenreList],
+        ['key' => 'age', 'label' => 'Độ tuổi', 'options' => $ageOptions, 'selected' => $selectedAgeList],
+    ];
+    $activeFilterCount = count($selectedFormatList) + count($selectedGenreList) + count($selectedAgeList);
     $hasAnyFilter = trim($search) !== '' || $activeFilterCount > 0;
     $defaultDateKey = $dateOptions[0]['key'] ?? '';
 @endphp
@@ -91,6 +104,7 @@
             <input type="hidden" name="date" value="{{ $selectedDate }}" id="explore-date-input" />
             <input type="hidden" name="format" value="{{ $formatFilter }}" id="explore-format-input" />
             <input type="hidden" name="genre" value="{{ $genreFilter }}" id="explore-genre-input" />
+            <input type="hidden" name="age" value="{{ $ageFilter ?? 'ALL' }}" id="explore-age-input" />
 
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                 <div>
@@ -133,11 +147,14 @@
                             </a>
                         @endif
 
-                        <div id="explore-filter-popover" data-cgv-popover-panel role="dialog" aria-label="Bộ lọc phim" class="hidden fixed inset-x-4 top-24 max-h-[75vh] overflow-y-auto sm:max-h-none sm:overflow-visible sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-80 rounded-2xl bg-[#1B1D27] p-4 text-white shadow-2xl space-y-4 z-40">
+                        <div id="explore-filter-popover" data-cgv-popover-panel role="dialog" aria-label="Bộ lọc phim" class="hidden fixed inset-x-4 top-24 max-h-[78vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-[400px] rounded-2xl bg-[#1B1D27] border border-white/10 p-4 text-white shadow-2xl space-y-4 z-40">
                             <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-bold text-white">Bộ lọc phim</span>
+                                <div>
+                                    <span class="text-xs font-bold text-white">Bộ lọc phim</span>
+                                    <p class="text-[10px] text-slate-400">Có thể chọn nhiều tiêu chí cùng lúc</p>
+                                </div>
                                 <div class="flex items-center gap-3">
-                                    <a href="{{ route('home', ['cinema' => $selectedCinema, 'date' => $selectedDate]) }}" class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white">
+                                    <a href="{{ route('home', ['tab' => $tab, 'cinema' => $selectedCinema, 'date' => $selectedDate]) }}" class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white">
                                         <x-icon name="rotate-ccw" class="size-3" />
                                         Đặt lại
                                     </a>
@@ -147,26 +164,52 @@
                                 </div>
                             </div>
 
-                            <div class="space-y-2">
-                                <p class="text-[11px] font-medium text-slate-400">Định dạng</p>
-                                <div class="flex flex-wrap gap-1.5">
-                                    @foreach ($formatOptions as $opt)
-                                        <button type="button" onclick="document.getElementById('explore-format-input').value='{{ $opt['value'] }}'; document.getElementById('explore-filter-form').submit();" class="h-8 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer {{ $formatFilter === $opt['value'] ? 'bg-[#D92D43] text-white font-semibold' : 'bg-[#242733] text-slate-300 hover:text-white hover:bg-[#2D3140]' }}">
-                                            {{ $opt['label'] }}
-                                        </button>
-                                    @endforeach
+                            @foreach ($filterGroups as $grp)
+                                @php $grpCount = count($grp['selected']); @endphp
+                                <div class="space-y-2">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <p class="text-[11px] font-medium text-slate-400">{{ $grp['label'] }}</p>
+                                        <span id="filter-count-{{ $grp['key'] }}" class="text-[10px] font-semibold text-[#FF6B7D] {{ $grpCount > 0 ? '' : 'hidden' }}">
+                                            {{ $grpCount }} đã chọn
+                                        </span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        @foreach ($grp['options'] as $opt)
+                                            @php
+                                                $isAllOpt = $opt['value'] === 'ALL';
+                                                $isSelected = $isAllOpt
+                                                    ? $grpCount === 0
+                                                    : in_array($opt['value'], $grp['selected'], true);
+                                            @endphp
+                                            <button
+                                                type="button"
+                                                data-filter-group="{{ $grp['key'] }}"
+                                                data-filter-value="{{ $opt['value'] }}"
+                                                aria-pressed="{{ $isSelected ? 'true' : 'false' }}"
+                                                class="h-8 rounded-lg px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer {{ $isSelected ? 'bg-[#D92D43] text-white font-semibold' : 'bg-[#242733] text-slate-300 hover:text-white hover:bg-[#2D3140]' }}"
+                                            >
+                                                @if (! $isAllOpt)
+                                                    <span data-filter-check class="size-3.5 rounded-[4px] border inline-flex items-center justify-center text-[9px] leading-none shrink-0 {{ $isSelected ? 'border-white/75 bg-white/20 text-white' : 'border-slate-500 text-transparent' }}">✓</span>
+                                                @endif
+                                                <span>{{ $opt['label'] }}</span>
+                                            </button>
+                                        @endforeach
+                                    </div>
                                 </div>
-                            </div>
+                            @endforeach
 
-                            <div class="space-y-2">
-                                <p class="text-[11px] font-medium text-slate-400">Thể loại</p>
-                                <div class="flex flex-wrap gap-1.5">
-                                    @foreach ($genreOptions as $opt)
-                                        <button type="button" onclick="document.getElementById('explore-genre-input').value='{{ $opt['value'] }}'; document.getElementById('explore-filter-form').submit();" class="h-8 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer {{ $genreFilter === $opt['value'] ? 'bg-[#D92D43] text-white font-semibold' : 'bg-[#242733] text-slate-300 hover:text-white hover:bg-[#2D3140]' }}">
-                                            {{ $opt['label'] }}
-                                        </button>
-                                    @endforeach
+                            <div class="border-t border-white/[0.08] pt-3 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span id="filter-pending-summary" class="text-[11px] text-slate-300 truncate">
+                                        {{ $activeFilterCount > 0 ? "Đã chọn {$activeFilterCount} tiêu chí" : 'Hiển thị tất cả' }}
+                                    </span>
+                                    <button type="button" id="explore-filter-clear-pending" class="text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer {{ $activeFilterCount > 0 ? '' : 'hidden' }}">
+                                        Bỏ chọn
+                                    </button>
                                 </div>
+                                <button type="submit" id="explore-filter-apply" class="h-9 px-4 rounded-xl bg-[#D92D43] hover:bg-[#be2438] text-white text-xs font-semibold cursor-pointer shrink-0">
+                                    Áp dụng bộ lọc{{ $activeFilterCount > 0 ? " ({$activeFilterCount})" : '' }}
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -197,6 +240,21 @@
                     @endforeach
                 </div>
             </div>
+
+            @if (! empty($activeFilterChips))
+                <div id="explore-active-chips" class="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span class="text-[11px] font-medium text-slate-400">Đang lọc ({{ count($activeFilterChips) }}):</span>
+                    @foreach ($activeFilterChips as $chip)
+                        <a href="{{ $chip['removeUrl'] }}" data-active-filter-chip="{{ $chip['group'] }}" class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#1B1D27] hover:bg-[#242733] border border-white/10 text-[11px] font-medium text-slate-200 transition-colors">
+                            <span>{{ $chip['label'] }}</span>
+                            <span class="text-slate-400 font-bold leading-none" aria-hidden="true">×</span>
+                        </a>
+                    @endforeach
+                    <a href="{{ route('home', ['tab' => $tab, 'cinema' => $selectedCinema, 'date' => $selectedDate]) }}" class="text-[11px] font-semibold text-rose-300 hover:text-rose-200 hover:underline ml-1">
+                        Xóa tất cả
+                    </a>
+                </div>
+            @endif
         </form>
 
         @if ($filteredMovies->isEmpty())
@@ -341,6 +399,102 @@
     });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') setFilterOpen(false);
+    });
+
+    // Đa bộ lọc (chọn nhiều Định dạng, Thể loại, Độ tuổi cùng lúc trước khi Áp dụng)
+    const filterInputIds = {
+        format: 'explore-format-input',
+        genre: 'explore-genre-input',
+        age: 'explore-age-input',
+    };
+
+    function parseFilterInput(id) {
+        const raw = document.getElementById(id)?.value || '';
+        return raw.split(',').map((s) => s.trim()).filter((s) => s !== '' && s.toUpperCase() !== 'ALL');
+    }
+
+    const filterState = {
+        format: parseFilterInput(filterInputIds.format),
+        genre: parseFilterInput(filterInputIds.genre),
+        age: parseFilterInput(filterInputIds.age),
+    };
+
+    function syncExploreFilterUi() {
+        let total = 0;
+        Object.keys(filterInputIds).forEach((group) => {
+            const values = filterState[group] || [];
+            total += values.length;
+            const inputEl = document.getElementById(filterInputIds[group]);
+            if (inputEl) inputEl.value = values.length ? values.join(',') : 'ALL';
+
+            const countEl = document.getElementById(`filter-count-${group}`);
+            if (countEl) {
+                countEl.textContent = values.length ? `${values.length} đã chọn` : '';
+                countEl.classList.toggle('hidden', values.length === 0);
+            }
+
+            document.querySelectorAll(`[data-filter-group="${group}"]`).forEach((btn) => {
+                const val = btn.dataset.filterValue || '';
+                const active = val === 'ALL' ? values.length === 0 : values.includes(val);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                btn.classList.toggle('bg-[#D92D43]', active);
+                btn.classList.toggle('text-white', active);
+                btn.classList.toggle('font-semibold', active);
+                btn.classList.toggle('bg-[#242733]', !active);
+                btn.classList.toggle('text-slate-300', !active);
+                btn.classList.toggle('hover:text-white', !active);
+                btn.classList.toggle('hover:bg-[#2D3140]', !active);
+                btn.classList.toggle('font-medium', !active);
+
+                const checkBox = btn.querySelector('[data-filter-check]');
+                if (checkBox) {
+                    checkBox.classList.toggle('border-white/75', active);
+                    checkBox.classList.toggle('bg-white/20', active);
+                    checkBox.classList.toggle('text-white', active);
+                    checkBox.classList.toggle('border-slate-500', !active);
+                    checkBox.classList.toggle('text-transparent', !active);
+                }
+            });
+        });
+
+        const summaryEl = document.getElementById('filter-pending-summary');
+        const clearBtn = document.getElementById('explore-filter-clear-pending');
+        const applyBtn = document.getElementById('explore-filter-apply');
+        if (summaryEl) {
+            summaryEl.textContent = total > 0 ? `Đã chọn ${total} tiêu chí` : 'Hiển thị tất cả';
+        }
+        if (clearBtn) {
+            clearBtn.classList.toggle('hidden', total === 0);
+        }
+        if (applyBtn) {
+            applyBtn.textContent = total > 0 ? `Áp dụng bộ lọc (${total})` : 'Áp dụng bộ lọc';
+        }
+    }
+
+    document.querySelectorAll('[data-filter-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const group = btn.dataset.filterGroup;
+            const val = btn.dataset.filterValue || '';
+            if (!group || !(group in filterState)) return;
+            if (val === 'ALL') {
+                filterState[group] = [];
+            } else {
+                const idx = filterState[group].indexOf(val);
+                if (idx >= 0) {
+                    filterState[group].splice(idx, 1);
+                } else {
+                    filterState[group].push(val);
+                }
+            }
+            syncExploreFilterUi();
+        });
+    });
+
+    document.getElementById('explore-filter-clear-pending')?.addEventListener('click', () => {
+        filterState.format = [];
+        filterState.genre = [];
+        filterState.age = [];
+        syncExploreFilterUi();
     });
 </script>
 @endpush

@@ -119,7 +119,7 @@ class CgvRoutesAndRulesTest extends TestCase
         ]);
         $this->assertDatabaseHas('don_hang', [
             'ma_don' => 'DH20261130-01',
-            'trang_thai' => 'Đã hủy',
+            'trang_thai' => 'Hoàn tiền',
         ]);
     }
 
@@ -475,10 +475,16 @@ class CgvRoutesAndRulesTest extends TestCase
 
         $this->assertNull(session('payos_pending_order'));
 
-        $this->get('/booking/SC-101/payment')
+        $payHtml = $this->get('/booking/SC-101/payment')
             ->assertStatus(200)
             ->assertSee('Đơn hàng miễn phí (0 đ)')
-            ->assertSee('Xác nhận xuất vé (0 đ)');
+            ->assertSee('Xác nhận xuất vé (0 đ)')
+            ->getContent();
+
+        preg_match_all('/<button\b[^>]*>(?:(?!<\/button>).)*?Xác nhận xuất vé \(0 đ\)(?:(?!<\/button>).)*?<\/button>/s', $payHtml, $freeButtons);
+        $this->assertCount(1, $freeButtons[0]);
+        $this->assertStringContainsString('id="summary-cta-submit"', $freeButtons[0][0]);
+        $this->assertStringContainsString('id="summary-cta-icon-check" class="inline-flex', $freeButtons[0][0]);
 
         $this->post('/booking/SC-101/complete', [
             'seats' => 'F1',
@@ -741,6 +747,13 @@ class CgvRoutesAndRulesTest extends TestCase
             ->assertSessionHas('toast_success');
 
         $this->assertDatabaseMissing('phong_chieu', ['ma_phong' => $addedRoom->ma_phong]);
+
+        $roomsHtml = $this->get('/admin/rooms')->assertStatus(200)->getContent();
+        $this->assertStringNotContainsString('Tô hàng D', $roomsHtml);
+        $this->assertStringNotContainsString('Chọn cọ loại ghế', $roomsHtml);
+        $this->assertStringNotContainsString('Bảo trì ghế E3', $roomsHtml);
+        $this->assertStringContainsString('Chọn loại ghế hoặc trạng thái phía trên rồi nhấp vào từng ghế (hoặc chữ cái hàng) để cập nhật ngay vào hệ thống.', $roomsHtml);
+        $this->assertStringContainsString('Đang bảo trì', $roomsHtml);
     }
 
     public function test_domain_sync_gold_member_and_age_ratings_render(): void
@@ -1044,7 +1057,24 @@ class CgvRoutesAndRulesTest extends TestCase
             'ma_voucher' => $createdVoucher->ma_voucher,
         ])->assertRedirect()->assertSessionHas('toast_warning');
 
-        $this->post('/admin/people', ['action' => 'add_member'])->assertRedirect()->assertSessionHas('toast_success');
+        $beforeMemberCount = \App\Models\KhachHang::count();
+        $this->post('/admin/people', ['action' => 'add_member'])
+            ->assertRedirect(route('admin.people', ['member' => 'NEW']))
+            ->assertSessionHas('toast_error');
+        $this->assertSame($beforeMemberCount, \App\Models\KhachHang::count());
+
+        $this->get('/admin/people?member=NEW')
+            ->assertOk()
+            ->assertSee('Thêm hội viên mới')
+            ->assertSee('Tạo hội viên mới');
+
+        $this->post('/admin/people', [
+            'action' => 'create_member',
+            'ho_ten' => 'Hội viên Test Admin',
+            'email' => 'admin.created.member@cgv.vn',
+            'so_dien_thoai' => '0908111222',
+            'ngay_sinh' => '15/05/1998',
+        ])->assertRedirect()->assertSessionHas('toast_success');
         $this->post('/admin/people', [
             'action' => 'save_staff',
             'ma_nv' => 'NV01',
@@ -1065,7 +1095,7 @@ class CgvRoutesAndRulesTest extends TestCase
         $this->post('/admin/reports/refund', ['ticket_code' => 'VE-88412'])
             ->assertRedirect(route('admin.reports'))
             ->assertSessionHas('toast_success');
-        $this->assertDatabaseHas('don_hang', ['ma_don' => 'DH20261130-01', 'trang_thai' => 'Đã hủy']);
+        $this->assertDatabaseHas('don_hang', ['ma_don' => 'DH20261130-01', 'trang_thai' => 'Hoàn tiền']);
 
         // 5. Ghim đích danh phim đứng đầu Hero từ /admin/movies và /admin/settings
         $this->post('/admin/movies', [

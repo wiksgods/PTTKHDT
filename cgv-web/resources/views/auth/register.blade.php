@@ -83,14 +83,17 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="space-y-1">
                 <label for="reg-phone-input" class="text-xs font-medium text-slate-400 block">Số điện thoại (tùy chọn)</label>
-                <input id="reg-phone-input" name="so_dien_thoai" type="text" value="{{ old('so_dien_thoai', '') }}" placeholder="Có thể bỏ trống" class="w-full h-10 px-3 bg-[#1B1D27] text-white rounded-xl text-sm placeholder:text-slate-500 outline-none" />
+                <input id="reg-phone-input" name="so_dien_thoai" type="text" data-cgv-phone-input inputmode="numeric" maxlength="11" value="{{ old('so_dien_thoai', '') }}" placeholder="VD: 0909123456 (tùy chọn)" class="w-full h-10 px-3 bg-[#1B1D27] text-white rounded-xl text-sm placeholder:text-slate-500 outline-none" />
                 @error('so_dien_thoai')
                     <p class="text-[11px] text-[#E6495E]">{{ $message }}</p>
                 @enderror
             </div>
             <div class="space-y-1">
                 <label for="reg-dob-input" class="text-xs font-medium text-slate-400 block">Ngày sinh (tùy chọn)</label>
-                <input id="reg-dob-input" name="ngay_sinh" type="text" value="{{ old('ngay_sinh', '') }}" placeholder="DD/MM/YYYY" class="w-full h-10 px-3 bg-[#1B1D27] text-white rounded-xl text-sm placeholder:text-slate-500 outline-none" />
+                <input id="reg-dob-input" name="ngay_sinh" type="date" min="1900-01-01" max="{{ \Carbon\Carbon::today('Asia/Ho_Chi_Minh')->toDateString() }}" value="{{ \App\Support\CgvFormat::toDateInputValue(old('ngay_sinh', '')) }}" class="w-full h-10 px-3 bg-[#1B1D27] text-white rounded-xl text-sm outline-none [color-scheme:dark]" />
+                @error('ngay_sinh')
+                    <p class="text-[11px] text-[#E6495E]">{{ $message }}</p>
+                @enderror
             </div>
         </div>
 

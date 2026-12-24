@@ -22,13 +22,23 @@ class GiaoDichThanhToan extends Model
         'ma_giao_dich',
         'ma_don',
         'ma_ve',
+        'so_ghe',
+        'ma_qr_cu',
         'loai_giao_dich',
+        'pham_vi_hoan',
         'phuong_thuc',
         'so_tien',
         'thoi_gian',
         'ma_tham_chieu',
+        'payos_payout_id',
+        'so_tai_khoan_nhan',
+        'ma_ngan_hang_nhan',
+        'ten_chu_tai_khoan',
         'ly_do',
+        'ma_nv_thuc_hien',
+        'ma_ql_duyet',
         'trang_thai',
+        'phan_hoi_cong',
     ];
 
     protected $casts = [

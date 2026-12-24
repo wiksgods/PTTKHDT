@@ -326,6 +326,17 @@ class AuthService
             ];
         }
 
+        $phoneCheck = CgvFormat::validatePhone($phone);
+        if (! $phoneCheck['ok']) {
+            return [
+                'ok' => false,
+                'status' => 'invalid_phone',
+                'email' => $email,
+                'message' => $phoneCheck['message'],
+            ];
+        }
+        $phone = $phoneCheck['value'] ?? '';
+
         if ($phone !== '' && KhachHang::where('so_dien_thoai', $phone)->exists()) {
             return [
                 'ok' => false,
@@ -335,12 +346,16 @@ class AuthService
             ];
         }
 
-        $dob = null;
-        if ($dobRaw !== '') {
-            $dob = str_contains($dobRaw, '/')
-                ? Carbon::createFromFormat('d/m/Y', $dobRaw)->format('Y-m-d')
-                : $dobRaw;
+        $dobCheck = CgvFormat::validateDob($dobRaw);
+        if (! $dobCheck['ok']) {
+            return [
+                'ok' => false,
+                'status' => 'invalid_dob',
+                'email' => $email,
+                'message' => $dobCheck['message'],
+            ];
         }
+        $dob = $dobCheck['value'];
 
         try {
             $sendResult = DB::transaction(function () use ($name, $email, $phone, $dob, $password) {

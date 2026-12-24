@@ -7,7 +7,7 @@
         ['code' => '01', 'title' => 'POS bán vé', 'desc' => 'Chọn ghế, tra cứu hội viên, thu tiền và in vé.', 'cta' => 'Mở POS bán vé', 'route' => 'ops.pos'],
         ['code' => '02', 'title' => 'Bắp nước & hoàn vé', 'desc' => 'Bán combo, đổi phiếu online và hoàn vé hợp lệ.', 'cta' => 'Mở F&B & hoàn vé', 'route' => 'ops.concessions'],
         ['code' => '03', 'title' => 'Mở / đóng & bàn giao ca', 'desc' => 'Kiểm đếm két và lập biên bản giao ca.', 'cta' => 'Lập biên bản giao ca', 'route' => 'ops.shift'],
-        ['code' => '04', 'title' => 'Soát vé & kiểm tra tuổi', 'desc' => 'Quét QR, kiểm tra nhãn P / C13 / C16 / C18.', 'cta' => 'Mở soát vé QR', 'route' => 'ops.checkin'],
+        ['code' => '04', 'title' => 'Soát vé & kiểm tra tuổi', 'desc' => 'Quét QR, kiểm tra nhãn P / K / T13 / T16 / T18.', 'cta' => 'Mở soát vé QR', 'route' => 'ops.checkin'],
         ['code' => '05', 'title' => 'Quản lý rạp', 'desc' => 'Phim, lịch chiếu, phòng, giá và nhân sự.', 'cta' => 'Phim / Phòng / Giá / NS', 'route' => 'admin.movies'],
         ['code' => '06', 'title' => 'Báo cáo & đối soát', 'desc' => 'Duyệt biên bản ca, thống kê và xuất báo cáo.', 'cta' => 'Mở báo cáo & đối soát', 'route' => 'admin.reports'],
     ];

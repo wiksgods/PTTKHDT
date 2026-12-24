@@ -9,6 +9,7 @@ use App\Models\Combo;
 use App\Models\DinhLuongCombo;
 use App\Models\DonHang;
 use App\Models\Ghe;
+use App\Models\GiaoDich;
 use App\Models\GiaoDichThanhToan;
 use App\Models\KhachHang;
 use App\Models\LichSuDiem;
@@ -26,6 +27,7 @@ use App\Models\Ve;
 use App\Models\Voucher;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class CgvDatabaseSeeder extends Seeder
@@ -62,6 +64,8 @@ class CgvDatabaseSeeder extends Seeder
             ['PAY_PAYOS_ENABLED', 'Bật cổng thanh toán VietQR (payOS)', '1', 'Hiển thị phương thức VietQR / Ngân hàng (payOS)'],
             ['PAY_WALLET_ENABLED', 'Bật ví điện tử MoMo / ZaloPay', '1', 'Hiển thị phương thức MoMo / ZaloPay khi thanh toán'],
             ['PAY_CARD_ENABLED', 'Bật thẻ ATM / Visa / Mastercard', '1', 'Hiển thị phương thức thanh toán thẻ ngân hàng/quốc tế'],
+            ['AUTO_CLASSIFY_MOVIES', 'Tự phân loại phim theo ngày khởi chiếu', '0', 'Tắt (0) = dùng trạng thái thủ công; Bật (1) = tự phân loại Đang chiếu / Sắp chiếu theo ngày khởi chiếu'],
+            ['AUTO_CLOSE_PAST_SHOWTIMES', 'Tự ngừng bán vé khi qua ngày & giờ chiếu', '1', 'Bật (1) = Tự động chuyển suất chiếu sang Ngừng mở bán khi đã qua ngày và giờ chiếu; Tắt (0) = Giữ trạng thái thủ công'],
         ];
         foreach ($thamSos as [$ma, $ten, $val, $desc]) {
             ThamSo::updateOrCreate(['ma_tham_so' => $ma], [
@@ -101,7 +105,7 @@ class CgvDatabaseSeeder extends Seeder
             ['P01', 'RAP01', 'Phòng 01', '2D', 10, 12, 'Hoạt động', []],
             ['P02', 'RAP01', 'Phòng 02', '3D', 9, 10, 'Hoạt động', []],
             ['P03', 'RAP01', 'Phòng 03', 'IMAX', 10, 12, 'Hoạt động', ['E3']],
-            ['P04', 'RAP01', 'Phòng 04', '4DX', 8, 10, 'Bảo trì ghế E3', ['E3']],
+            ['P04', 'RAP01', 'Phòng 04', '4DX', 8, 10, 'Đang bảo trì', ['E3']],
             ['P05', 'RAP02', 'Phòng 05 · Crescent', '2D', 8, 10, 'Hoạt động', []],
             ['P06', 'RAP02', 'Phòng 06 · Crescent IMAX', 'IMAX', 8, 10, 'Hoạt động', []],
             ['P07', 'RAP03', 'Phòng 07 · Đồng Khởi', '2D', 8, 10, 'Hoạt động', []],
@@ -356,9 +360,29 @@ class CgvDatabaseSeeder extends Seeder
 
         $vouchers = [
             [
+                'ma_voucher' => 'CGV-VIP-80K',
+                'tieu_de' => 'ĐẶC QUYỀN HỘI VIÊN VIP',
+                'badge' => 'VIP ONLY',
+                'hang_yeu_cau' => 'VIP',
+                'hien_thi_giam' => '80.000 đ',
+                'loai_giam' => 'fixed',
+                'gia_tri_giam' => 80000,
+                'don_toi_thieu' => 200000,
+                'han_su_dung' => $today->copy()->addDays(45)->toDateString(),
+                'so_luot_con_lai' => 8,
+                'quy_tac' => [
+                    'Chỉ dành riêng cho tài khoản hội viên hạng VIP (từ 10.000.000 đ chi tiêu/năm).',
+                    'Giảm 80.000 đ cho đơn vé từ 200.000 đ trên mọi định dạng 2D, 3D, IMAX, 4DX.',
+                    'Không lưu và không áp dụng được trên tài khoản Member thường, U22 hoặc Gold Member.',
+                ],
+                'trang_thai' => 'Còn hiệu lực',
+                'da_luu' => false,
+            ],
+            [
                 'ma_voucher' => 'CGV-GOLD-50K',
                 'tieu_de' => 'GOLD MEMBER',
                 'badge' => 'GOLD MEMBER',
+                'hang_yeu_cau' => 'GOLD',
                 'hien_thi_giam' => '50.000 đ',
                 'loai_giam' => 'fixed',
                 'gia_tri_giam' => 50000,
@@ -366,7 +390,7 @@ class CgvDatabaseSeeder extends Seeder
                 'han_su_dung' => $today->copy()->addDays(45)->toDateString(),
                 'so_luot_con_lai' => 5,
                 'quy_tac' => [
-                    'Giảm 50.000 đ cho đơn vé từ 200.000 đ.',
+                    'Giảm 50.000 đ cho đơn vé từ 200.000 đ (dành cho Gold Member / VIP).',
                     'Áp dụng trực tuyến và tại quầy: 2D, 3D, IMAX, 4DX.',
                     'Thời gian áp dụng: 01/11 – 31/12/2026.',
                     'Không cộng dồn với voucher hoặc ưu đãi U22 khác.',
@@ -378,6 +402,7 @@ class CgvDatabaseSeeder extends Seeder
                 'ma_voucher' => 'U22-WED-20',
                 'tieu_de' => 'THỨ TƯ VUI VẺ · U22',
                 'badge' => 'THỨ TƯ VUI VẺ · U22',
+                'hang_yeu_cau' => 'U22',
                 'hien_thi_giam' => '20%',
                 'loai_giam' => 'percent',
                 'gia_tri_giam' => 20,
@@ -395,6 +420,7 @@ class CgvDatabaseSeeder extends Seeder
                 'ma_voucher' => 'IMAX-COMBO-30',
                 'tieu_de' => 'IMAX + MY COMBO',
                 'badge' => 'IMAX + MY COMBO',
+                'hang_yeu_cau' => 'ALL',
                 'hien_thi_giam' => '30.000 đ',
                 'loai_giam' => 'fixed',
                 'gia_tri_giam' => 30000,
@@ -402,7 +428,7 @@ class CgvDatabaseSeeder extends Seeder
                 'han_su_dung' => $today->copy()->addDays(3)->toDateString(),
                 'so_luot_con_lai' => 3,
                 'quy_tac' => [
-                    'Giảm 30.000 đ khi đặt vé IMAX kèm My Combo hoặc CGV Couple.',
+                    'Giảm 30.000 đ khi đặt vé IMAX kèm My Combo hoặc CGV Couple (mọi thành viên).',
                     'Áp dụng tại CGV Hùng Vương Plaza và các cụm rạp IMAX.',
                 ],
                 'trang_thai' => 'Còn hiệu lực',
@@ -412,6 +438,7 @@ class CgvDatabaseSeeder extends Seeder
                 'ma_voucher' => 'OLD-EXP-20',
                 'tieu_de' => 'ƯU ĐÃI CŨ HẾT HẠN',
                 'badge' => 'HẾT HẠN',
+                'hang_yeu_cau' => 'ALL',
                 'hien_thi_giam' => '20%',
                 'loai_giam' => 'percent',
                 'gia_tri_giam' => 20,
@@ -428,6 +455,12 @@ class CgvDatabaseSeeder extends Seeder
         foreach ($vouchers as $v) {
             Voucher::updateOrCreate(['ma_voucher' => $v['ma_voucher']], $v);
         }
+
+        // Lưu mẫu voucher riêng theo từng tài khoản (không dùng chung da_luu giữa các tài khoản)
+        DB::table('khach_hang_voucher')->updateOrInsert(
+            ['ma_kh' => 'KH01', 'ma_voucher' => 'CGV-GOLD-50K'],
+            ['created_at' => now(), 'updated_at' => now()]
+        );
 
         // 9. Suất chiếu & Vé (sinh suất theo ngày thực Việt Nam, trải đều 3 rạp, có suất đã qua giờ & suất hết ghế)
         $tomorrowStr = $tomorrow->toDateString();
@@ -578,6 +611,16 @@ class CgvDatabaseSeeder extends Seeder
                 'ma_tham_chieu' => 'MOMO-REF-88412',
                 'trang_thai' => 'Thành công',
             ]);
+            GiaoDich::firstOrCreate(['ma_giao_dich' => 'GD-20261130-9012'], [
+                'ma_don' => 'DH20261130-01',
+                'pham_vi' => GiaoDich::SCOPE_ORDER,
+                'loai_giao_dich' => GiaoDich::TYPE_PAYMENT,
+                'phuong_thuc' => 'MoMo / ZaloPay',
+                'so_tien' => 309000,
+                'ma_tham_chieu' => 'MOMO-REF-88412',
+                'trang_thai' => 'Thành công',
+                'thoi_gian' => '2026-11-30 18:12:00',
+            ]);
 
             DonHang::create([
                 'ma_don' => 'DH20261015-08',
@@ -611,6 +654,16 @@ class CgvDatabaseSeeder extends Seeder
                 'ma_tham_chieu' => 'VNPAY-REF-79104',
                 'trang_thai' => 'Thành công',
             ]);
+            GiaoDich::firstOrCreate(['ma_giao_dich' => 'GD-20261015-7910'], [
+                'ma_don' => 'DH20261015-08',
+                'pham_vi' => GiaoDich::SCOPE_ORDER,
+                'loai_giao_dich' => GiaoDich::TYPE_PAYMENT,
+                'phuong_thuc' => 'VNPAY-QR',
+                'so_tien' => 240000,
+                'ma_tham_chieu' => 'VNPAY-REF-79104',
+                'trang_thai' => 'Thành công',
+                'thoi_gian' => '2026-10-15 19:15:00',
+            ]);
 
             DonHang::create([
                 'ma_don' => 'DH20260922-03',
@@ -643,6 +696,16 @@ class CgvDatabaseSeeder extends Seeder
                 'thoi_gian' => '2026-09-22 17:40:00',
                 'ma_tham_chieu' => 'VISA-REF-65201',
                 'trang_thai' => 'Thành công',
+            ]);
+            GiaoDich::firstOrCreate(['ma_giao_dich' => 'GD-20260922-6520'], [
+                'ma_don' => 'DH20260922-03',
+                'pham_vi' => GiaoDich::SCOPE_ORDER,
+                'loai_giao_dich' => GiaoDich::TYPE_PAYMENT,
+                'phuong_thuc' => 'ATM / Visa',
+                'so_tien' => 180000,
+                'ma_tham_chieu' => 'VISA-REF-65201',
+                'trang_thai' => 'Thành công',
+                'thoi_gian' => '2026-09-22 17:40:00',
             ]);
         }
 

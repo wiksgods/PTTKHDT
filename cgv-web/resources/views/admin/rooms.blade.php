@@ -50,7 +50,7 @@
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-[0.75fr_1.65fr] gap-5 items-start">
-        <div class="space-y-4">
+        <div class="space-y-4 min-w-0">
             <div class="rounded-2xl bg-white p-4 space-y-2 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
                 <h2 class="text-sm font-bold text-[#141620] px-1">Phòng chiếu</h2>
                 <div class="divide-y divide-black/[0.04]">
@@ -61,7 +61,7 @@
                                 <span class="font-bold text-[#141620]">{{ $r->ma_phong }} · {{ str_replace('CGV ', '', $r->rapChieu?->ten_rap ?? '') }}</span>
                                 <span class="text-slate-500">{{ $r->dinh_dang_phong }} · {{ $r->so_ghe }} ghế</span>
                             </div>
-                            <p class="text-[11px] font-medium mt-1 {{ $active ? 'text-[#D92D43]' : (str_contains($r->trang_thai, 'Bảo trì') ? 'text-amber-600' : 'text-[#1F7A47]') }}">
+                            <p class="text-[11px] font-medium mt-1 {{ $active ? 'text-[#D92D43]' : (str_contains(mb_strtolower((string) $r->trang_thai), 'bảo trì') ? 'text-amber-600' : 'text-[#1F7A47]') }}">
                                 {{ $active ? 'Đang chọn' : $r->trang_thai }}
                             </p>
                         </a>
@@ -104,7 +104,7 @@
                 <div class="space-y-1">
                     <label class="text-[11px] text-slate-500 block">Trạng thái</label>
                     <select name="trang_thai" class="w-full h-9 px-3 bg-[#F3F5F9] rounded-lg text-xs outline-none cursor-pointer">
-                        @foreach (['Hoạt động', 'Bảo trì ghế E3', 'Tạm đóng'] as $s)
+                        @foreach (['Hoạt động', 'Đang bảo trì', 'Tạm đóng'] as $s)
                             <option value="{{ $s }}" {{ $room->trang_thai === $s ? 'selected' : '' }}>{{ $s }}</option>
                         @endforeach
                     </select>
@@ -125,7 +125,7 @@
         </div>
 
         @if ($room)
-        <div class="rounded-2xl bg-white p-5 space-y-5 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
+        <div class="rounded-2xl bg-white p-5 space-y-5 min-w-0 shadow-[0_1px_3px_rgba(16,17,23,0.035)]">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 class="text-base font-bold text-[#141620]">Sơ đồ ghế · {{ $room->ten_phong }}</h2>
                 <span class="text-xs text-slate-400">{{ $room->so_hang }} hàng × {{ $room->so_cot }} cột</span>
@@ -143,9 +143,6 @@
                         {{ $b['label'] }}
                     </button>
                 @endforeach
-                <button type="button" id="paint-active-row-btn" class="ml-auto h-8 px-4 rounded-xl bg-[#F2F4F8] hover:bg-[#e5e8f0] text-[#141620] text-xs font-semibold cursor-pointer">
-                    Tô hàng D
-                </button>
             </div>
 
             <div class="h-[3px] w-full rounded-full bg-slate-200"></div>
@@ -182,7 +179,7 @@
                 @endforeach
             </form>
 
-            <p class="text-[11px] text-slate-400">Chọn cọ loại ghế phía trên rồi nhấp vào từng ghế (hoặc chữ cái hàng) để cập nhật ngay vào CSDL.</p>
+            <p class="text-[11px] text-slate-400">Chọn loại ghế hoặc trạng thái phía trên rồi nhấp vào từng ghế (hoặc chữ cái hàng) để cập nhật ngay vào hệ thống.</p>
 
             <form method="POST" action="{{ route('admin.rooms.post') }}" class="pt-2 space-y-2">
                 @csrf
@@ -292,8 +289,5 @@
         document.getElementById('paint-seat-code-input').value = rowLetter;
         document.getElementById('paint-seat-form').submit();
     };
-    document.getElementById('paint-active-row-btn')?.addEventListener('click', () => {
-        window.cgvPaintRow('D');
-    });
 </script>
 @endpush

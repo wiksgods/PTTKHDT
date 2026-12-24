@@ -23,11 +23,12 @@
         </div>
 
         <div class="space-y-1.5">
-            <label for="login-identifier" class="text-xs font-medium text-slate-300 block">Email hoặc mã nhân viên</label>
+            <label for="login-identifier" class="text-xs font-medium text-slate-300 block">Email</label>
             <input
                 id="login-identifier"
                 name="identifier"
                 type="text"
+                inputmode="email"
                 autocomplete="username"
                 value="{{ old('identifier', '') }}"
                 placeholder="ten@email.com"

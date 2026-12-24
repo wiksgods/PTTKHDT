@@ -18,6 +18,8 @@ class SuatChieuRepository
 
     public function allWithRelations(): Collection
     {
+        SuatChieu::syncExpiredStatuses();
+
         $counts = Ve::selectRaw("ma_suat, SUM(CASE WHEN trang_thai = 'Trống' THEN 1 ELSE 0 END) as avail_cnt, COUNT(*) as total_cnt")
             ->groupBy('ma_suat')
             ->get()
@@ -77,18 +79,19 @@ class SuatChieuRepository
     }
 
     /**
-     * Lọc danh sách suất chiếu theo rạp, ngày (Y-m-d), phim và định dạng (PH04, PH05).
+     * Lọc danh sách suất chiếu theo rạp, ngày (Y-m-d), phim và định dạng (hỗ trợ đa định dạng: chuỗi phân tách dấu phẩy hoặc mảng) (PH04, PH05).
      */
     public function filterShowtimes(
         ?string $cinemaName = null,
         ?string $date = null,
         ?string $movieId = null,
-        ?string $format = 'ALL'
+        string|array|null $format = 'ALL'
     ): Collection {
         $normalizedDate = $this->normalizeDateYmd($date);
+        $targetFormats = $this->parseFormats($format);
 
         return $this->allWithRelations()
-            ->filter(function (SuatChieu $st) use ($cinemaName, $normalizedDate, $movieId, $format) {
+            ->filter(function (SuatChieu $st) use ($cinemaName, $normalizedDate, $movieId, $targetFormats) {
                 if ($movieId && $st->ma_phim !== $movieId) {
                     return false;
                 }
@@ -101,16 +104,46 @@ class SuatChieuRepository
                 if ($normalizedDate && $st->ngay_chieu->format('Y-m-d') !== $normalizedDate) {
                     return false;
                 }
-                if ($format && $format !== 'ALL') {
-                    $stFmt = $st->dinh_dang_chieu;
-                    if ($stFmt !== $format && ! str_contains($stFmt, $format)) {
-                        return false;
-                    }
+                if (! $this->matchesAnyFormat((string) $st->dinh_dang_chieu, $targetFormats)) {
+                    return false;
                 }
 
                 return true;
             })
             ->values();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function parseFormats(string|array|null $format): array
+    {
+        $items = is_array($format) ? $format : explode(',', (string) $format);
+
+        return array_values(array_unique(array_filter(
+            array_map(fn ($v) => trim((string) $v), $items),
+            fn (string $v) => $v !== '' && strtoupper($v) !== 'ALL'
+        )));
+    }
+
+    /**
+     * @param  array<int, string>  $targetFormats
+     */
+    private function matchesAnyFormat(string $showtimeFormat, array $targetFormats): bool
+    {
+        if (empty($targetFormats)) {
+            return true;
+        }
+
+        $stLower = mb_strtolower($showtimeFormat);
+        foreach ($targetFormats as $fmt) {
+            $fmtLower = mb_strtolower($fmt);
+            if ($stLower === $fmtLower || str_contains($stLower, $fmtLower)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -161,12 +194,13 @@ class SuatChieuRepository
         string $movieId,
         string $cinemaName,
         ?string $afterOrNearDateYmd = null,
-        string $formatFilter = 'ALL'
+        string|array|null $formatFilter = 'ALL'
     ): ?array {
         $todayYmd = Carbon::today('Asia/Ho_Chi_Minh')->format('Y-m-d');
+        $targetFormats = $this->parseFormats($formatFilter);
         $openShows = $this->allWithRelations()
             ->where('ma_phim', $movieId)
-            ->filter(function (SuatChieu $st) use ($cinemaName, $todayYmd, $formatFilter) {
+            ->filter(function (SuatChieu $st) use ($cinemaName, $todayYmd, $targetFormats) {
                 if (! $st->isBookable()) {
                     return false;
                 }
@@ -176,7 +210,7 @@ class SuatChieuRepository
                 if ($cinemaName !== 'ALL' && $st->phongChieu?->rapChieu?->ten_rap !== $cinemaName) {
                     return false;
                 }
-                if ($formatFilter !== 'ALL' && $st->dinh_dang_chieu !== $formatFilter && ! str_contains($st->dinh_dang_chieu, $formatFilter)) {
+                if (! $this->matchesAnyFormat((string) $st->dinh_dang_chieu, $targetFormats)) {
                     return false;
                 }
 

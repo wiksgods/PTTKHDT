@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
 /**
  * Suất chiếu phim tại phòng chiếu cụ thể.
@@ -54,9 +56,63 @@ class SuatChieu extends Model
         return $this->hasMany(Ve::class, 'ma_suat', 'ma_suat');
     }
 
+    public static function isAutoClosePastEnabled(): bool
+    {
+        try {
+            if (! Schema::hasTable('tham_so')) {
+                return true;
+            }
+
+            return ThamSo::boolValue('AUTO_CLOSE_PAST_SHOWTIMES', true);
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    public static function syncExpiredStatuses(?Carbon $now = null): int
+    {
+        try {
+            if (! Schema::hasTable('suat_chieu') || ! static::isAutoClosePastEnabled()) {
+                return 0;
+            }
+
+            $nowVn = $now ? $now->copy()->timezone('Asia/Ho_Chi_Minh') : Carbon::now('Asia/Ho_Chi_Minh');
+
+            return static::where('trang_thai', 'Mở bán')
+                ->where(function ($q) use ($nowVn) {
+                    $q->where('bat_dau', '<=', $nowVn->format('Y-m-d H:i:s'))
+                        ->orWhere('ngay_chieu', '<', $nowVn->toDateString());
+                })
+                ->update(['trang_thai' => 'Ngừng mở bán']);
+        } catch (Throwable) {
+            return 0;
+        }
+    }
+
+    public function getRawTrangThai(): string
+    {
+        return (string) ($this->attributes['trang_thai'] ?? 'Mở bán');
+    }
+
+    public function getTrangThaiAttribute(?string $value): string
+    {
+        $raw = (string) ($value ?? 'Mở bán');
+        if ($raw === 'Mở bán' && static::isAutoClosePastEnabled() && $this->isPast()) {
+            return 'Ngừng mở bán';
+        }
+
+        return $raw;
+    }
+
     public function isPast(): bool
     {
-        return $this->bat_dau->lessThanOrEqualTo(Carbon::now('Asia/Ho_Chi_Minh'));
+        $nowVn = Carbon::now('Asia/Ho_Chi_Minh');
+        if ($this->bat_dau && $this->bat_dau->lessThanOrEqualTo($nowVn)) {
+            return true;
+        }
+
+        return $this->ngay_chieu !== null
+            && $this->ngay_chieu->copy()->startOfDay()->lt($nowVn->copy()->startOfDay());
     }
 
     public function isClosed(): bool

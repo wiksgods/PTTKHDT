@@ -130,7 +130,7 @@
             </div>
         </header>
 
-        <div class="cgv-main-scroll flex-1 lg:min-h-0 lg:overflow-y-auto">
+        <div class="cgv-main-scroll flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto overflow-x-clip">
             <main class="p-4 sm:p-7 pb-20 sm:pb-24 max-w-[1320px] w-full mx-auto">
                 @yield('content')
             </main>
